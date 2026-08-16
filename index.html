@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="个人前端面试复习网站，覆盖前端八股、手写题、算法题和代码输出题。" />
+  <title>前端复习档案馆</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500;600;700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <div class="noise" aria-hidden="true"></div>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <button class="sidebar-collapse" id="sidebarCollapse" type="button" aria-label="折叠侧边栏" aria-expanded="true" title="折叠侧边栏">‹</button>
+      <div class="brand">
+        <div class="brand-mark">FE</div>
+        <div><p class="eyebrow">INTERVIEW ARCHIVE</p><h1>前端复习<br />档案馆</h1></div>
+      </div>
+      <nav class="nav" aria-label="题库导航">
+        <button type="button" class="nav-item active" data-view="dashboard" title="复习总览"><span>00</span>复习总览</button>
+        <button type="button" class="nav-item" data-view="fundamentals" title="前端八股"><span>01</span>前端八股</button>
+        <button type="button" class="nav-item" data-view="handwritten" title="手写题"><span>02</span>手写题</button>
+        <button type="button" class="nav-item" data-view="algorithm" title="算法题"><span>03</span>算法题</button>
+        <button type="button" class="nav-item" data-view="output" title="代码输出题"><span>04</span>代码输出题</button>
+        <button type="button" class="nav-item" data-view="favorites" title="我的收藏"><span>05</span>我的收藏</button>
+      </nav>
+      <div class="sidebar-footer">
+        <div class="streak-card"><span class="status-dot"></span><div><strong id="streakDays">1</strong><small>连续复习天数</small></div></div>
+        <p>数据仅保存在当前浏览器</p>
+      </div>
+    </aside>
+    <main class="main">
+      <header class="topbar">
+        <button type="button" class="icon-button mobile-menu" id="mobileMenu" aria-label="打开菜单" aria-expanded="false">☰</button>
+        <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="globalSearch" type="search" aria-label="全局搜索题目、知识点或代码" placeholder="搜索题目、知识点或代码…" autocomplete="off" /><kbd>/</kbd></div>
+        <div class="top-actions"><button type="button" class="text-button" id="randomButton" title="随机抽取一道未掌握的题目">随机抽题 ↗</button><button type="button" class="icon-button" id="themeButton" aria-label="切换为深色主题">◐</button></div>
+      </header>
+      <section id="dashboardView" class="view active"></section>
+      <section id="libraryView" class="view"></section>
+    </main>
+  </div>
+  <div class="command-hint" id="toast" role="status"></div>
+  <script src="./content.js"></script>
+  <script src="./app.js"></script>
+</body>
+</html>
