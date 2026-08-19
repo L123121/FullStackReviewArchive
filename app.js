@@ -261,10 +261,18 @@
           </div>
           <div class="question-list">${questions.length ? questions.map(questionButton).join("") : `<div class="empty-state"><strong>没有匹配题目</strong><p>尝试清空搜索词或切换筛选条件。</p></div>`}</div>
         </aside>
-        ${activeQuestion ? readerMarkup(activeQuestion) : `<div class="empty-state"><strong>暂无内容</strong><p>这里还没有符合条件的题目。</p></div>`}
+        <div class="reader-slot">${activeQuestion ? readerMarkup(activeQuestion) : `<div class="empty-state"><strong>暂无内容</strong><p>这里还没有符合条件的题目。</p></div>`}</div>
       </div>
     `;
     bindLibraryEvents();
+  }
+
+  function renderReader() {
+    const activeQuestion = findQuestion(currentQuestionId);
+    const slot = libraryView.querySelector(".reader-slot");
+    if (!slot) return;
+    slot.innerHTML = activeQuestion ? readerMarkup(activeQuestion) : `<div class="empty-state"><strong>暂无内容</strong><p>这里还没有符合条件的题目。</p></div>`;
+    bindReaderEvents();
   }
 
   function filterQuestions(base) {
@@ -321,26 +329,37 @@
     libraryView.querySelectorAll("[data-filter]").forEach(button => button.addEventListener("click", () => { listFilter = button.dataset.filter; renderLibrary(); }));
     libraryView.querySelectorAll("[data-module]").forEach(button => button.addEventListener("click", () => { moduleFilter = button.dataset.module; renderLibrary(); }));
     libraryView.querySelectorAll("[data-question]").forEach(button => button.addEventListener("click", () => selectQuestion(button.dataset.question)));
+    bindReaderEvents();
+  }
+
+  function bindReaderEvents() {
     libraryView.querySelector('[data-action="favorite"]')?.addEventListener("click", toggleFavorite);
     libraryView.querySelectorAll("[data-level]").forEach(button => button.addEventListener("click", () => setLevel(Number(button.dataset.level))));
-    libraryView.querySelector('[data-action="quiz"]')?.addEventListener("click", () => { state.quizMode = !state.quizMode; saveState(); rerenderKeepScroll(); showToast(state.quizMode ? "背题模式：按空格切换答案" : "已退出背题模式"); });
+    libraryView.querySelector('[data-action="quiz"]')?.addEventListener("click", () => { state.quizMode = !state.quizMode; saveState(); renderReader(); showToast(state.quizMode ? "背题模式：按空格切换答案" : "已退出背题模式"); });
     libraryView.querySelector('[data-action="copy"]')?.addEventListener("click", copyCurrentAnswer);
   }
 
   function rerenderKeepScroll(questionId) {
     const panel = libraryView.querySelector(".question-panel");
     const panelScrollTop = panel ? panel.scrollTop : 0;
+    const reader = libraryView.querySelector(".reader");
+    const readerOffset = reader ? reader.getBoundingClientRect().top : null;
     renderLibrary();
     const newPanel = libraryView.querySelector(".question-panel");
-    if (!newPanel) return;
-    if (panelScrollTop) newPanel.scrollTop = panelScrollTop;
-    const target = newPanel.querySelector(`[data-question="${questionId || currentQuestionId}"]`);
-    if (target) {
-      const panelRect = newPanel.getBoundingClientRect();
-      const targetRect = target.getBoundingClientRect();
-      if (targetRect.top < panelRect.top || targetRect.bottom > panelRect.bottom) {
-        newPanel.scrollTop += targetRect.top - panelRect.top - (panelRect.height - targetRect.height) / 2;
+    if (newPanel) {
+      if (panelScrollTop) newPanel.scrollTop = panelScrollTop;
+      const target = newPanel.querySelector(`[data-question="${questionId || currentQuestionId}"]`);
+      if (target) {
+        const panelRect = newPanel.getBoundingClientRect();
+        const targetRect = target.getBoundingClientRect();
+        if (targetRect.top < panelRect.top || targetRect.bottom > panelRect.bottom) {
+          newPanel.scrollTop += targetRect.top - panelRect.top - (panelRect.height - targetRect.height) / 2;
+        }
       }
+    }
+    if (readerOffset !== null) {
+      const newReader = libraryView.querySelector(".reader");
+      if (newReader) window.scrollBy({ top: newReader.getBoundingClientRect().top - readerOffset });
     }
   }
 
@@ -370,8 +389,15 @@
   function levelLabel(level) { return ["未掌握", "复习中", "已掌握"][level] || "未掌握"; }
   function levelDescription(level) { return ["建议先阅读答案，再尝试脱稿复述。", "建议开启背题模式，检查遗漏的关键点。", "你已经可以不看答案完整讲清楚这道题。"][level]; }
   function masteryButton(value, icon, label, description, activeLevel) { return `<button class="mastery-option mastery-${value} ${value === activeLevel ? "active" : ""}" data-level="${value}" aria-pressed="${value === activeLevel}"><b>${icon}</b><span><strong>${label}</strong><small>${description}</small></span></button>`; }
-  function setLevel(level) { state.levels[currentQuestionId] = level; saveState(); rerenderKeepScroll(); showToast(`已标记为：${levelLabel(level)}`); }
-  function toggleFavorite() { state.favorites = state.favorites.includes(currentQuestionId) ? state.favorites.filter(id => id !== currentQuestionId) : [currentQuestionId, ...state.favorites]; saveState(); rerenderKeepScroll(); showToast(state.favorites.includes(currentQuestionId) ? "已加入收藏" : "已取消收藏"); }
+  function setLevel(level) { state.levels[currentQuestionId] = level; saveState(); renderReader(); syncListState(); showToast(`已标记为：${levelLabel(level)}`); }
+  function toggleFavorite() { state.favorites = state.favorites.includes(currentQuestionId) ? state.favorites.filter(id => id !== currentQuestionId) : [currentQuestionId, ...state.favorites]; saveState(); renderReader(); syncListState(); showToast(state.favorites.includes(currentQuestionId) ? "已加入收藏" : "已取消收藏"); }
+
+  function syncListState() {
+    const button = libraryView.querySelector(`[data-question="${currentQuestionId}"]`);
+    if (!button) return;
+    const favorite = state.favorites.includes(currentQuestionId) ? "★" : "";
+    button.querySelector("span").innerHTML = `<i>${escapeHtml(findQuestion(currentQuestionId)?.category || "")}</i><i>${favorite} ${levelLabel(getLevel(currentQuestionId))}</i>`;
+  }
 
   function openRandomQuestion() {
     const pool = allQuestions.filter(question => getLevel(question.id) < 2);
@@ -404,13 +430,23 @@
     const question = findQuestion(currentQuestionId);
     if (!question) return;
     const text = `${question.title}\n\n${question.body}`;
+    let ok = false;
     try {
       if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
       else fallbackCopy(text);
-      showToast("答案已复制");
+      ok = true;
     } catch {
-      try { fallbackCopy(text); showToast("答案已复制"); }
+      try { fallbackCopy(text); ok = true; }
       catch { showToast("复制失败，请手动选择文本"); }
+    }
+    if (ok) {
+      showToast("答案已复制");
+      const button = libraryView.querySelector('[data-action="copy"]');
+      if (button) {
+        button.classList.add("active");
+        button.textContent = "已复制 ✓";
+        setTimeout(() => { button.classList.remove("active"); button.textContent = "复制答案"; }, 1200);
+      }
     }
   }
 
@@ -510,6 +546,6 @@
       .replace(/`([^`]+)`/g, "<code>$1</code>")
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
       .replace(/\*([^*]+)\*/g, "<em>$1</em>")
-      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<span title="$2">$1</span>');
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
   }
 })();
