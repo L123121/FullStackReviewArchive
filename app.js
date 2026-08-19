@@ -320,7 +320,22 @@
     libraryView.querySelector('[data-action="copy"]')?.addEventListener("click", copyCurrentAnswer);
   }
 
-  function selectQuestion(id) { currentQuestionId = id; state.quizMode = false; saveState(); rememberRecent(id); renderLibrary(); document.querySelector(".reader")?.scrollIntoView({ behavior: "smooth", block: "start" }); }
+  function selectQuestion(id) {
+    const panel = libraryView.querySelector(".question-panel");
+    const panelScrollTop = panel ? panel.scrollTop : 0;
+    const singleColumn = panel ? getComputedStyle(panel).position !== "sticky" : false;
+    currentQuestionId = id;
+    state.quizMode = false;
+    saveState();
+    rememberRecent(id);
+    renderLibrary();
+    const newPanel = libraryView.querySelector(".question-panel");
+    if (newPanel) {
+      if (panelScrollTop) newPanel.scrollTop = panelScrollTop;
+      newPanel.querySelector(`[data-question="${id}"]`)?.scrollIntoView({ block: "nearest" });
+    }
+    if (singleColumn) document.querySelector(".reader")?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }
   function openQuestion(id, enableQuizMode = false) {
     const question = findQuestion(id);
     if (!question) return;
