@@ -4,7 +4,19 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="个人前端面试复习网站，覆盖前端八股、手写题、算法题和代码输出题。" />
+  <meta name="author" content="明月缺清风" />
+  <meta name="color-scheme" content="light dark" />
+  <meta name="theme-color" id="themeColor" content="#f0eee6" />
   <title>前端复习档案馆</title>
+  <script>
+    try {
+      const savedState = JSON.parse(localStorage.getItem("fe-review-archive-v1") || "{}");
+      if (savedState.theme === "dark") {
+        document.documentElement.dataset.theme = "dark";
+        document.querySelector("#themeColor").content = "#181814";
+      }
+    } catch {}
+  </script>
   <link rel="icon" type="image/svg+xml" href="./favicon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -16,9 +28,13 @@
   <div class="app-shell">
     <aside class="sidebar" id="sidebar">
       <button class="sidebar-collapse" id="sidebarCollapse" type="button" aria-label="折叠侧边栏" aria-expanded="true" title="折叠侧边栏">‹</button>
-      <div class="brand">
+      <div class="brand" role="group" aria-label="前端复习档案馆，作者明月缺清风" title="作者：明月缺清风">
         <div class="brand-mark">FE</div>
-        <div><p class="eyebrow">INTERVIEW ARCHIVE</p><h1>前端复习<br />档案馆</h1></div>
+        <div class="brand-copy">
+          <p class="eyebrow">INTERVIEW ARCHIVE</p>
+          <h1>前端复习<br />档案馆</h1>
+          <p class="author-credit"><span>CURATED BY</span><strong>明月缺清风</strong></p>
+        </div>
       </div>
       <nav class="nav" aria-label="题库导航">
         <button type="button" class="nav-item active" data-view="dashboard" title="复习总览"><span>00</span>复习总览</button>

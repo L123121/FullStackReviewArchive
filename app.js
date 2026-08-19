@@ -33,6 +33,7 @@
   const appShell = document.querySelector(".app-shell");
   const sidebarCollapse = document.querySelector("#sidebarCollapse");
   const mobileMenu = document.querySelector("#mobileMenu");
+  const themeColor = document.querySelector("#themeColor");
 
   reconcileState();
   initializeVisit();
@@ -209,7 +210,7 @@
     libraryView.classList.toggle("active", view !== "dashboard");
     closeMobileSidebar();
     if (view === "dashboard") renderDashboard(); else renderLibrary();
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    window.scrollTo({ top: 0, behavior: preferredScrollBehavior() });
   }
 
   function renderDashboard() {
@@ -395,7 +396,7 @@
     saveState();
     rememberRecent(id);
     rerenderKeepScroll();
-    if (singleColumn) document.querySelector(".reader")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (singleColumn) document.querySelector(".reader")?.scrollIntoView({ behavior: preferredScrollBehavior(), block: "start" });
     if (focusReader) requestAnimationFrame(focusReaderTitle);
   }
   function openQuestion(id, enableQuizMode = false) {
@@ -444,9 +445,14 @@
     if (title) title.focus({ preventScroll: true });
   }
 
+  function preferredScrollBehavior() {
+    return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
+  }
+
   function toggleTheme() { state.theme = state.theme === "dark" ? "light" : "dark"; applyThemeState(); saveState(); }
   function applyThemeState() {
     document.documentElement.dataset.theme = state.theme;
+    if (themeColor) themeColor.content = state.theme === "dark" ? "#181814" : "#f0eee6";
     const themeButton = document.querySelector("#themeButton");
     const nextTheme = state.theme === "dark" ? "浅色" : "深色";
     themeButton.setAttribute("aria-label", `切换为${nextTheme}主题`);
