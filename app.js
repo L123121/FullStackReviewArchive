@@ -22,6 +22,8 @@
   let moduleFilter = "all";
   let searchQuery = "";
   let toastTimer;
+  let searchTimer;
+  let searchRedirected = false;
 
   const dashboardView = document.querySelector("#dashboardView");
   const libraryView = document.querySelector("#libraryView");
@@ -120,8 +122,12 @@
       const wasSearching = Boolean(searchQuery);
       searchQuery = event.target.value.trim();
       if (!wasSearching && searchQuery) { listFilter = "all"; state.quizMode = false; saveState(); }
-      if (searchQuery && currentView === "dashboard") switchView("fundamentals", false);
-      else if (currentView !== "dashboard") renderLibrary();
+      clearTimeout(searchTimer);
+      searchTimer = setTimeout(() => {
+        if (searchQuery && currentView === "dashboard") { searchRedirected = true; switchView("fundamentals", false); }
+        else if (!searchQuery && searchRedirected) { searchRedirected = false; switchView("dashboard", true); }
+        else if (currentView !== "dashboard") renderLibrary();
+      }, 150);
     });
     document.addEventListener("click", event => {
       if (sidebar.classList.contains("open") && !sidebar.contains(event.target) && !mobileMenu.contains(event.target)) closeMobileSidebar();
@@ -129,7 +135,7 @@
     document.addEventListener("keydown", event => {
       const interactive = isInteractiveElement(document.activeElement);
       if (event.key === "/" && !interactive) { event.preventDefault(); searchInput.focus(); }
-      if (event.key === "Escape") { searchInput.value = ""; searchQuery = ""; searchInput.blur(); closeMobileSidebar(); if (currentView !== "dashboard") renderLibrary(); }
+      if (event.key === "Escape") { clearTimeout(searchTimer); searchInput.value = ""; searchQuery = ""; searchInput.blur(); closeMobileSidebar(); if (searchRedirected) { searchRedirected = false; switchView("dashboard", true); } else if (currentView !== "dashboard") renderLibrary(); }
       if (["ArrowDown", "ArrowUp"].includes(event.key) && currentView !== "dashboard" && !interactive) {
         event.preventDefault(); navigateQuestion(event.key === "ArrowDown" ? 1 : -1);
       }
@@ -142,6 +148,7 @@
   function isInteractiveElement(element) { return Boolean(element?.closest?.("input, textarea, button, select, a, [contenteditable='true']")); }
 
   function openLibrary(view) {
+    searchRedirected = false;
     searchQuery = "";
     searchInput.value = "";
     listFilter = "all";
@@ -316,24 +323,35 @@
     libraryView.querySelectorAll("[data-question]").forEach(button => button.addEventListener("click", () => selectQuestion(button.dataset.question)));
     libraryView.querySelector('[data-action="favorite"]')?.addEventListener("click", toggleFavorite);
     libraryView.querySelectorAll("[data-level]").forEach(button => button.addEventListener("click", () => setLevel(Number(button.dataset.level))));
-    libraryView.querySelector('[data-action="quiz"]')?.addEventListener("click", () => { state.quizMode = !state.quizMode; saveState(); renderLibrary(); showToast(state.quizMode ? "背题模式：按空格切换答案" : "已退出背题模式"); });
+    libraryView.querySelector('[data-action="quiz"]')?.addEventListener("click", () => { state.quizMode = !state.quizMode; saveState(); rerenderKeepScroll(); showToast(state.quizMode ? "背题模式：按空格切换答案" : "已退出背题模式"); });
     libraryView.querySelector('[data-action="copy"]')?.addEventListener("click", copyCurrentAnswer);
+  }
+
+  function rerenderKeepScroll(questionId) {
+    const panel = libraryView.querySelector(".question-panel");
+    const panelScrollTop = panel ? panel.scrollTop : 0;
+    renderLibrary();
+    const newPanel = libraryView.querySelector(".question-panel");
+    if (!newPanel) return;
+    if (panelScrollTop) newPanel.scrollTop = panelScrollTop;
+    const target = newPanel.querySelector(`[data-question="${questionId || currentQuestionId}"]`);
+    if (target) {
+      const panelRect = newPanel.getBoundingClientRect();
+      const targetRect = target.getBoundingClientRect();
+      if (targetRect.top < panelRect.top || targetRect.bottom > panelRect.bottom) {
+        newPanel.scrollTop += targetRect.top - panelRect.top - (panelRect.height - targetRect.height) / 2;
+      }
+    }
   }
 
   function selectQuestion(id) {
     const panel = libraryView.querySelector(".question-panel");
-    const panelScrollTop = panel ? panel.scrollTop : 0;
     const singleColumn = panel ? getComputedStyle(panel).position !== "sticky" : false;
     currentQuestionId = id;
     state.quizMode = false;
     saveState();
     rememberRecent(id);
-    renderLibrary();
-    const newPanel = libraryView.querySelector(".question-panel");
-    if (newPanel) {
-      if (panelScrollTop) newPanel.scrollTop = panelScrollTop;
-      newPanel.querySelector(`[data-question="${id}"]`)?.scrollIntoView({ block: "nearest" });
-    }
+    rerenderKeepScroll(id);
     if (singleColumn) document.querySelector(".reader")?.scrollIntoView({ behavior: "smooth", block: "start" });
   }
   function openQuestion(id, enableQuizMode = false) {
@@ -352,8 +370,8 @@
   function levelLabel(level) { return ["未掌握", "复习中", "已掌握"][level] || "未掌握"; }
   function levelDescription(level) { return ["建议先阅读答案，再尝试脱稿复述。", "建议开启背题模式，检查遗漏的关键点。", "你已经可以不看答案完整讲清楚这道题。"][level]; }
   function masteryButton(value, icon, label, description, activeLevel) { return `<button class="mastery-option mastery-${value} ${value === activeLevel ? "active" : ""}" data-level="${value}" aria-pressed="${value === activeLevel}"><b>${icon}</b><span><strong>${label}</strong><small>${description}</small></span></button>`; }
-  function setLevel(level) { state.levels[currentQuestionId] = level; saveState(); renderLibrary(); showToast(`已标记为：${levelLabel(level)}`); }
-  function toggleFavorite() { state.favorites = state.favorites.includes(currentQuestionId) ? state.favorites.filter(id => id !== currentQuestionId) : [currentQuestionId, ...state.favorites]; saveState(); renderLibrary(); showToast(state.favorites.includes(currentQuestionId) ? "已加入收藏" : "已取消收藏"); }
+  function setLevel(level) { state.levels[currentQuestionId] = level; saveState(); rerenderKeepScroll(); showToast(`已标记为：${levelLabel(level)}`); }
+  function toggleFavorite() { state.favorites = state.favorites.includes(currentQuestionId) ? state.favorites.filter(id => id !== currentQuestionId) : [currentQuestionId, ...state.favorites]; saveState(); rerenderKeepScroll(); showToast(state.favorites.includes(currentQuestionId) ? "已加入收藏" : "已取消收藏"); }
 
   function openRandomQuestion() {
     const pool = allQuestions.filter(question => getLevel(question.id) < 2);
@@ -412,16 +430,15 @@
   }
 
   function updateStreak() {
-    const days = [...state.visits].sort().reverse();
+    const days = new Set(state.visits);
     let streak = 0;
     const cursor = new Date();
-    for (const day of days) {
-      const expected = localDateKey(cursor);
-      if (day !== expected) break;
+    if (!days.has(localDateKey(cursor))) cursor.setDate(cursor.getDate() - 1);
+    while (days.has(localDateKey(cursor))) {
       streak += 1;
       cursor.setDate(cursor.getDate() - 1);
     }
-    document.querySelector("#streakDays").textContent = Math.max(1, streak);
+    document.querySelector("#streakDays").textContent = streak;
   }
 
   function localDateKey(date) {
