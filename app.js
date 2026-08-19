@@ -24,6 +24,7 @@
   let toastTimer;
   let searchTimer;
   let searchRedirected = false;
+  const htmlCache = Object.create(null);
 
   const dashboardView = document.querySelector("#dashboardView");
   const libraryView = document.querySelector("#libraryView");
@@ -38,11 +39,17 @@
   applyThemeState();
   applySidebarState();
   bindGlobalEvents();
-  renderDashboard();
+  if (state.lastView !== "dashboard" && (state.lastView in libraries || state.lastView === "favorites")) {
+    currentView = state.lastView;
+    if (state.lastQuestionId) currentQuestionId = state.lastQuestionId;
+    switchView(currentView);
+  } else {
+    switchView("dashboard");
+  }
   updateStreak();
 
   function loadState() {
-    const defaults = { theme: "light", favorites: [], levels: {}, recent: [], quizMode: false, visits: [], sidebarCollapsed: false };
+    const defaults = { theme: "light", favorites: [], levels: {}, recent: [], quizMode: false, visits: [], sidebarCollapsed: false, lastView: "dashboard", lastQuestionId: "" };
     try { return { ...defaults, ...JSON.parse(localStorage.getItem(storageKey) || "{}"), quizMode: false }; }
     catch { return defaults; }
   }
@@ -60,6 +67,8 @@
     state.visits = Array.isArray(state.visits) ? [...new Set(state.visits.filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day)))].slice(-120) : [];
     state.theme = state.theme === "dark" ? "dark" : "light";
     state.sidebarCollapsed = Boolean(state.sidebarCollapsed);
+    state.lastView = ["dashboard", "fundamentals", "handwritten", "algorithm", "output", "favorites"].includes(state.lastView) ? state.lastView : "dashboard";
+    state.lastQuestionId = validIds.has(state.lastQuestionId) ? state.lastQuestionId : "";
     saveState();
   }
 
@@ -137,7 +146,7 @@
       if (event.key === "/" && !interactive) { event.preventDefault(); searchInput.focus(); }
       if (event.key === "Escape") { clearTimeout(searchTimer); searchInput.value = ""; searchQuery = ""; searchInput.blur(); closeMobileSidebar(); if (searchRedirected) { searchRedirected = false; switchView("dashboard", true); } else if (currentView !== "dashboard") renderLibrary(); }
       if (["ArrowDown", "ArrowUp"].includes(event.key) && currentView !== "dashboard" && !interactive) {
-        event.preventDefault(); navigateQuestion(event.key === "ArrowDown" ? 1 : -1);
+        event.preventDefault(); navigateQuestion(event.key === "ArrowDown" ? 1 : -1, true);
       }
       if (event.code === "Space" && state.quizMode && !interactive) {
         event.preventDefault(); document.querySelector(".answer")?.classList.toggle("blurred");
@@ -187,8 +196,15 @@
 
   function switchView(view, clearSearch = true) {
     currentView = view;
+    state.lastView = view;
+    saveState();
     if (clearSearch && view === "dashboard") { searchQuery = ""; searchInput.value = ""; }
-    document.querySelectorAll(".nav-item").forEach(item => item.classList.toggle("active", item.dataset.view === view));
+    document.querySelectorAll(".nav-item").forEach(item => {
+      const active = item.dataset.view === view;
+      item.classList.toggle("active", active);
+      if (active) item.setAttribute("aria-current", "page");
+      else item.removeAttribute("aria-current");
+    });
     dashboardView.classList.toggle("active", view === "dashboard");
     libraryView.classList.toggle("active", view !== "dashboard");
     closeMobileSidebar();
@@ -247,6 +263,10 @@
     const questions = filterQuestions(library.questions);
     if (!questions.some(question => question.id === currentQuestionId)) currentQuestionId = questions[0]?.id || "";
     const activeQuestion = questions.find(question => question.id === currentQuestionId) || questions[0];
+    if (activeQuestion && state.lastQuestionId !== activeQuestion.id) {
+      state.lastQuestionId = activeQuestion.id;
+      saveState();
+    }
 
     libraryView.innerHTML = `
       <div class="library-header">
@@ -285,25 +305,27 @@
     });
   }
 
-  function filterButton(value, label) { return `<button class="filter-chip ${listFilter === value ? "active" : ""}" data-filter="${value}">${label}</button>`; }
+  function filterButton(value, label) { return `<button type="button" class="filter-chip ${listFilter === value ? "active" : ""}" data-filter="${value}" aria-pressed="${listFilter === value}">${label}</button>`; }
   function moduleFilterMarkup(questions) {
     const modules = [...new Set(questions.map(question => question.category))];
-    return `<div class="module-filter"><span>知识模块</span><div class="module-row"><button class="module-chip ${moduleFilter === "all" ? "active" : ""}" data-module="all">全部</button>${modules.map(module => `<button class="module-chip ${moduleFilter === module ? "active" : ""}" data-module="${escapeHtml(module)}">${escapeHtml(module)}</button>`).join("")}</div></div>`;
+    return `<div class="module-filter"><span>知识模块</span><div class="module-row"><button type="button" class="module-chip ${moduleFilter === "all" ? "active" : ""}" data-module="all" aria-pressed="${moduleFilter === "all"}">全部</button>${modules.map(module => `<button type="button" class="module-chip ${moduleFilter === module ? "active" : ""}" data-module="${escapeHtml(module)}" aria-pressed="${moduleFilter === module}">${escapeHtml(module)}</button>`).join("")}</div></div>`;
   }
   function questionButton(question) {
     const favorite = state.favorites.includes(question.id) ? "★" : "";
-    return `<button class="question-button ${question.id === currentQuestionId ? "active" : ""}" data-question="${question.id}"><strong>${escapeHtml(question.title)}</strong><span><i>${escapeHtml(question.category)}</i><i>${favorite} ${levelLabel(getLevel(question.id))}</i></span></button>`;
+    const active = question.id === currentQuestionId;
+    return `<button type="button" class="question-button ${active ? "active" : ""}" data-question="${question.id}" aria-current="${active}"><strong>${escapeHtml(question.title)}</strong><span><i>${escapeHtml(question.category)}</i><i>${favorite} ${levelLabel(getLevel(question.id))}</i></span></button>`;
   }
 
   function readerMarkup(question) {
     const favorite = state.favorites.includes(question.id);
     const level = getLevel(question.id);
-    return `<article class="reader">
+    const titleId = `reader-title-${question.id.replace(/[^a-zA-Z0-9_-]/g, "-")}`;
+    return `<article class="reader" aria-labelledby="${titleId}">
       <div class="reader-toolbar">
-        <button data-action="favorite" class="${favorite ? "active" : ""}">${favorite ? "★ 已收藏" : "☆ 收藏"}</button>
+        <button type="button" data-action="favorite" class="${favorite ? "active" : ""}" aria-pressed="${favorite}">${favorite ? "★ 已收藏" : "☆ 收藏"}</button>
         <div class="spacer"></div>
-        <button data-action="quiz" class="${state.quizMode ? "active" : ""}">${state.quizMode ? "退出背题" : "背题模式"}</button>
-        <button data-action="copy">复制答案</button>
+        <button type="button" data-action="quiz" class="${state.quizMode ? "active" : ""}" aria-pressed="${state.quizMode}">${state.quizMode ? "退出背题" : "背题模式"}</button>
+        <button type="button" data-action="copy">复制答案</button>
       </div>
       <div class="reader-content">
         <section class="mastery-panel level-${level}" aria-label="本题掌握度">
@@ -319,8 +341,8 @@
           </div>
         </section>
         <div class="question-no">${labels[question.source]} / ${escapeHtml(question.category)} / NO.${String(question.index).padStart(3, "0")}</div>
-        <h1>${escapeHtml(question.title)}</h1>
-        <div class="answer ${state.quizMode ? "blurred" : ""}" title="背题模式下按空格显示或隐藏答案">${markdownToHtml(question.body)}</div>
+        <h1 id="${titleId}" tabindex="-1">${escapeHtml(question.title)}</h1>
+        <div class="answer ${state.quizMode ? "blurred" : ""}" title="背题模式下按空格显示或隐藏答案">${cachedBodyHtml(question)}</div>
       </div>
     </article>`;
   }
@@ -337,9 +359,10 @@
     libraryView.querySelectorAll("[data-level]").forEach(button => button.addEventListener("click", () => setLevel(Number(button.dataset.level))));
     libraryView.querySelector('[data-action="quiz"]')?.addEventListener("click", () => { state.quizMode = !state.quizMode; saveState(); renderReader(); showToast(state.quizMode ? "背题模式：按空格切换答案" : "已退出背题模式"); });
     libraryView.querySelector('[data-action="copy"]')?.addEventListener("click", copyCurrentAnswer);
+    libraryView.querySelectorAll('[data-action="copy-code"]').forEach(button => button.addEventListener("click", () => copyCodeBlock(button)));
   }
 
-  function rerenderKeepScroll(questionId) {
+  function rerenderKeepScroll() {
     const panel = libraryView.querySelector(".question-panel");
     const panelScrollTop = panel ? panel.scrollTop : 0;
     const reader = libraryView.querySelector(".reader");
@@ -348,7 +371,7 @@
     const newPanel = libraryView.querySelector(".question-panel");
     if (newPanel) {
       if (panelScrollTop) newPanel.scrollTop = panelScrollTop;
-      const target = newPanel.querySelector(`[data-question="${questionId || currentQuestionId}"]`);
+      const target = newPanel.querySelector(`[data-question="${currentQuestionId}"]`);
       if (target) {
         const panelRect = newPanel.getBoundingClientRect();
         const targetRect = target.getBoundingClientRect();
@@ -363,20 +386,23 @@
     }
   }
 
-  function selectQuestion(id) {
+  function selectQuestion(id, focusReader = false) {
     const panel = libraryView.querySelector(".question-panel");
     const singleColumn = panel ? getComputedStyle(panel).position !== "sticky" : false;
     currentQuestionId = id;
+    state.lastQuestionId = id;
     state.quizMode = false;
     saveState();
     rememberRecent(id);
-    rerenderKeepScroll(id);
+    rerenderKeepScroll();
     if (singleColumn) document.querySelector(".reader")?.scrollIntoView({ behavior: "smooth", block: "start" });
+    if (focusReader) requestAnimationFrame(focusReaderTitle);
   }
   function openQuestion(id, enableQuizMode = false) {
     const question = findQuestion(id);
     if (!question) return;
     currentQuestionId = id;
+    state.lastQuestionId = id;
     state.quizMode = enableQuizMode;
     saveState();
     rememberRecent(id);
@@ -388,16 +414,9 @@
   function getLevel(id) { return Number(state.levels[id] || 0); }
   function levelLabel(level) { return ["未掌握", "复习中", "已掌握"][level] || "未掌握"; }
   function levelDescription(level) { return ["建议先阅读答案，再尝试脱稿复述。", "建议开启背题模式，检查遗漏的关键点。", "你已经可以不看答案完整讲清楚这道题。"][level]; }
-  function masteryButton(value, icon, label, description, activeLevel) { return `<button class="mastery-option mastery-${value} ${value === activeLevel ? "active" : ""}" data-level="${value}" aria-pressed="${value === activeLevel}"><b>${icon}</b><span><strong>${label}</strong><small>${description}</small></span></button>`; }
-  function setLevel(level) { state.levels[currentQuestionId] = level; saveState(); renderReader(); syncListState(); showToast(`已标记为：${levelLabel(level)}`); }
-  function toggleFavorite() { state.favorites = state.favorites.includes(currentQuestionId) ? state.favorites.filter(id => id !== currentQuestionId) : [currentQuestionId, ...state.favorites]; saveState(); renderReader(); syncListState(); showToast(state.favorites.includes(currentQuestionId) ? "已加入收藏" : "已取消收藏"); }
-
-  function syncListState() {
-    const button = libraryView.querySelector(`[data-question="${currentQuestionId}"]`);
-    if (!button) return;
-    const favorite = state.favorites.includes(currentQuestionId) ? "★" : "";
-    button.querySelector("span").innerHTML = `<i>${escapeHtml(findQuestion(currentQuestionId)?.category || "")}</i><i>${favorite} ${levelLabel(getLevel(currentQuestionId))}</i>`;
-  }
+  function masteryButton(value, icon, label, description, activeLevel) { return `<button type="button" class="mastery-option mastery-${value} ${value === activeLevel ? "active" : ""}" data-level="${value}" aria-pressed="${value === activeLevel}"><b>${icon}</b><span><strong>${label}</strong><small>${description}</small></span></button>`; }
+  function setLevel(level) { state.levels[currentQuestionId] = level; saveState(); rerenderKeepScroll(); showToast(`已标记为：${levelLabel(level)}`); }
+  function toggleFavorite() { state.favorites = state.favorites.includes(currentQuestionId) ? state.favorites.filter(id => id !== currentQuestionId) : [currentQuestionId, ...state.favorites]; saveState(); rerenderKeepScroll(); showToast(state.favorites.includes(currentQuestionId) ? "已加入收藏" : "已取消收藏"); }
 
   function openRandomQuestion() {
     const pool = allQuestions.filter(question => getLevel(question.id) < 2);
@@ -410,12 +429,19 @@
     }
   }
 
-  function navigateQuestion(step) {
+  function navigateQuestion(step, focusReader = false) {
     const library = currentView === "favorites" ? { questions: allQuestions.filter(q => state.favorites.includes(q.id)) } : libraries[currentView];
     const questions = filterQuestions(library?.questions || []);
+    if (!questions.length) return;
     const index = questions.findIndex(question => question.id === currentQuestionId);
-    const next = questions[(index + step + questions.length) % questions.length];
-    if (next) selectQuestion(next.id);
+    const nextIndex = index < 0 ? (step > 0 ? 0 : questions.length - 1) : (index + step + questions.length) % questions.length;
+    const next = questions[nextIndex];
+    if (next) selectQuestion(next.id, focusReader);
+  }
+
+  function focusReaderTitle() {
+    const title = libraryView.querySelector(".reader-content > h1");
+    if (title) title.focus({ preventScroll: true });
   }
 
   function toggleTheme() { state.theme = state.theme === "dark" ? "light" : "dark"; applyThemeState(); saveState(); }
@@ -430,15 +456,8 @@
     const question = findQuestion(currentQuestionId);
     if (!question) return;
     const text = `${question.title}\n\n${question.body}`;
-    let ok = false;
-    try {
-      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
-      else fallbackCopy(text);
-      ok = true;
-    } catch {
-      try { fallbackCopy(text); ok = true; }
-      catch { showToast("复制失败，请手动选择文本"); }
-    }
+    const ok = await copyText(text);
+    if (!ok) showToast("复制失败，请手动选择文本");
     if (ok) {
       showToast("答案已复制");
       const button = libraryView.querySelector('[data-action="copy"]');
@@ -446,6 +465,38 @@
         button.classList.add("active");
         button.textContent = "已复制 ✓";
         setTimeout(() => { button.classList.remove("active"); button.textContent = "复制答案"; }, 1200);
+      }
+    }
+  }
+
+  async function copyCodeBlock(button) {
+    const code = button.closest("pre")?.querySelector("code")?.textContent;
+    if (code === undefined) return;
+    const ok = await copyText(code);
+    if (!ok) {
+      showToast("复制失败，请手动选择代码");
+      return;
+    }
+    showToast("代码已复制");
+    button.classList.add("active");
+    button.textContent = "已复制 ✓";
+    setTimeout(() => {
+      button.classList.remove("active");
+      button.textContent = "复制";
+    }, 1200);
+  }
+
+  async function copyText(text) {
+    try {
+      if (navigator.clipboard?.writeText) await navigator.clipboard.writeText(text);
+      else fallbackCopy(text);
+      return true;
+    } catch {
+      try {
+        fallbackCopy(text);
+        return true;
+      } catch {
+        return false;
       }
     }
   }
@@ -492,11 +543,18 @@
     toastTimer = setTimeout(() => toast.classList.remove("show"), 1800);
   }
 
+  function cachedBodyHtml(question) {
+    if (!(question.id in htmlCache)) htmlCache[question.id] = markdownToHtml(question.body);
+    return htmlCache[question.id];
+  }
+
   function markdownToHtml(markdown) {
     const codeBlocks = [];
     let text = markdown.replace(/```([^\n]*)\n([\s\S]*?)```/g, (_, language, code) => {
       const token = `@@CODEBLOCK_${codeBlocks.length}@@`;
-      codeBlocks.push(`<pre data-language="${escapeHtml(language.trim() || "code")}"><code>${escapeHtml(code.replace(/\n$/, ""))}</code></pre>`);
+      const languageName = language.trim() || "code";
+      const codeText = code.replace(/\n$/, "");
+      codeBlocks.push(`<pre data-language="${escapeHtml(languageName)}"><button type="button" class="code-copy" data-action="copy-code" aria-label="复制${escapeHtml(languageName)}代码">复制</button><code>${highlightCode(codeText, languageName)}</code></pre>`);
       return token;
     });
     const lines = text.split(/\r?\n/);
@@ -546,6 +604,56 @@
       .replace(/`([^`]+)`/g, "<code>$1</code>")
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
       .replace(/\*([^*]+)\*/g, "<em>$1</em>")
-      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, '<a href="$2" target="_blank" rel="noopener noreferrer">$1</a>');
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => `<a href="${safeHref(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+  }
+
+  function safeHref(value) {
+    const href = value.trim();
+    return /^(?:https?:|mailto:|tel:|\/|#|\.{1,2}\/)/i.test(href) || !/^[a-z][\w+.-]*:/i.test(href) ? href : "#";
+  }
+
+  function highlightCode(code, language) {
+    const normalizedLanguage = language.toLowerCase().replace(/^language-/, "").split(/\s+/)[0];
+    const keywords = new Set(({
+      javascript: "as async await break case catch class const continue debugger default delete do else export extends finally for from function get if import in instanceof let new of return set static super switch this throw try typeof var void while with yield",
+      js: "as async await break case catch class const continue debugger default delete do else export extends finally for from function get if import in instanceof let new of return set static super switch this throw try typeof var void while with yield",
+      typescript: "abstract as async await break case catch class const constructor continue debugger declare default delete do else enum export extends finally for from function implements import in infer instanceof interface keyof let namespace never new null of private protected public readonly return set static super switch this throw try type typeof undefined var void while with yield",
+      ts: "abstract as async await break case catch class const constructor continue debugger declare default delete do else enum export extends finally for from function implements import in infer instanceof interface keyof let namespace never new null of private protected public readonly return set static super switch this throw try type typeof undefined var void while with yield",
+      jsx: "as async await break case catch class const continue debugger default delete do else export extends finally for from function get if import in instanceof let new of return set static super switch this throw try typeof var void while with yield",
+      tsx: "abstract as async await break case catch class const constructor continue debugger declare default delete do else enum export extends finally for from function implements import in infer instanceof interface keyof let namespace never new null of private protected public readonly return set static super switch this throw try type typeof undefined var void while with yield",
+      css: "important inherit initial unset none block inline flex grid absolute relative fixed sticky",
+      bash: "if then else elif fi for while in do done case esac function select time until",
+      sh: "if then else elif fi for while in do done case esac function select time until",
+      shell: "if then else elif fi for while in do done case esac function select time until",
+      powershell: "begin break catch class continue data do dynamicparam else elseif end exit filter finally for foreach from function if in param process return switch throw trap try until while",
+      ps1: "begin break catch class continue data do dynamicparam else elseif end exit filter finally for foreach from function if in param process return switch throw trap try until while",
+      python: "and as assert async await break case class continue def del elif else except finally for from global if import in is lambda match nonlocal not or pass raise return try while with yield",
+      py: "and as assert async await break case class continue def del elif else except finally for from global if import in is lambda match nonlocal not or pass raise return try while with yield"
+    }[normalizedLanguage] || "").split(/\s+/).filter(Boolean));
+    const hashCommentLanguages = new Set(["bash", "sh", "shell", "powershell", "ps1", "python", "py", "ruby", "rb", "yaml", "yml"]);
+    const tokenPattern = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b\d+(?:\.\d+)?\b|\b[A-Za-z_$][\w$-]*\b)/g;
+    let output = "";
+    let lastIndex = 0;
+    let match;
+    while ((match = tokenPattern.exec(code))) {
+      const token = match[0];
+      const index = match.index;
+      output += escapeHtml(code.slice(lastIndex, index));
+      const tokenClass = codeTokenClass(token, normalizedLanguage, code, index, keywords, hashCommentLanguages);
+      output += tokenClass ? `<span class="code-token ${tokenClass}">${escapeHtml(token)}</span>` : escapeHtml(token);
+      lastIndex = index + token.length;
+    }
+    return output + escapeHtml(code.slice(lastIndex));
+  }
+
+  function codeTokenClass(token, language, code, index, keywords, hashCommentLanguages) {
+    if (token.startsWith("//") || token.startsWith("/*") || token.startsWith("<!--") || (token.startsWith("#") && hashCommentLanguages.has(language))) return "code-token-comment";
+    if (/^["'`]/.test(token)) return "code-token-string";
+    if (/^\d/.test(token)) return "code-token-number";
+    if (["true", "false", "null", "undefined", "NaN", "Infinity"].includes(token)) return "code-token-literal";
+    if (keywords.has(token)) return "code-token-keyword";
+    if (language === "json" && /^["']/.test(token) && /:\s*$/.test(code.slice(index + token.length))) return "code-token-property";
+    if (/^[A-Za-z_$][\w$-]*$/.test(token) && /^\s*\(/.test(code.slice(index + token.length))) return "code-token-function";
+    return "";
   }
 })();

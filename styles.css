@@ -218,9 +218,19 @@ kbd { padding: 3px 6px; border: 1px solid var(--line); border-bottom-width: 2px;
 .answer table { display: block; width: 100%; overflow-x: auto; border-collapse: collapse; margin: 20px 0; font-size: 13px; }
 .answer th, .answer td { padding: 10px 12px; border: 1px solid var(--line); text-align: left; }
 .answer code { padding: 2px 5px; background: var(--paper-2); font: 12px/1.5 var(--mono); }
-.answer pre { position: relative; overflow: auto; margin: 20px 0; padding: 22px; background: #161713; color: #e9eadf; border-left: 4px solid var(--acid); }
-.answer pre::before { content: attr(data-language); position: absolute; right: 10px; top: 9px; color: #77796f; font: 9px/1 var(--mono); }
+.answer pre { position: relative; overflow: auto; margin: 20px 0; padding: 40px 22px 22px; background: #161713; color: #e9eadf; border-left: 4px solid var(--acid); }
+.answer pre::before { content: attr(data-language); position: absolute; left: 12px; top: 12px; color: #77796f; font: 9px/1 var(--mono); }
+.code-copy { position: absolute; top: 7px; right: 9px; padding: 5px 8px; border: 1px solid rgba(233, 234, 223, .2); border-radius: 3px; background: transparent; color: #b9bcb0; cursor: pointer; font: 10px/1 var(--mono); transition: color .18s ease, border-color .18s ease, background .18s ease; }
+.code-copy:hover, .code-copy:focus-visible { border-color: var(--acid); background: rgba(216, 255, 62, .12); color: var(--acid); }
+.code-copy.active { border-color: var(--acid); color: var(--acid); }
 .answer pre code { padding: 0; background: transparent; color: inherit; font-size: 12px; line-height: 1.75; }
+.code-token-comment { color: #858b7e; }
+.code-token-string { color: #d7f58b; }
+.code-token-number { color: #8bd8ff; }
+.code-token-literal { color: #f6cf72; }
+.code-token-keyword { color: #ff9b78; }
+.code-token-function { color: #ffd166; }
+.code-token-property { color: #b9e87d; }
 .empty-state { padding: 80px 30px; text-align: center; border: 1px dashed var(--line); }
 .empty-state strong { display: block; margin-bottom: 10px; font-size: 25px; }
 .empty-state p { color: var(--muted); }
