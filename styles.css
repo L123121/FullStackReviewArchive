@@ -42,8 +42,10 @@ button, input { font: inherit; }
 button { color: inherit; }
 button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; }
 .noise {
-  position: fixed; inset: 0; z-index: 20; pointer-events: none; opacity: .16;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 180 180' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='.18'/%3E%3C/svg%3E");
+  position: fixed; inset: 0; z-index: 20; pointer-events: none; opacity: .5;
+  background-image: url("./noise.png");
+  background-size: 64px 64px;
+  background-repeat: repeat;
 }
 .app-shell { min-height: 100vh; display: grid; grid-template-columns: var(--sidebar) 1fr; transition: grid-template-columns .24s ease; }
 .app-shell.sidebar-collapsed { --sidebar: 82px; }
@@ -51,7 +53,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
   position: fixed; inset: 0 auto 0 0; width: var(--sidebar); z-index: 10;
   display: flex; flex-direction: column; padding: 28px 20px 20px;
   border-right: 1px solid var(--line); background: color-mix(in srgb, var(--paper) 94%, transparent);
-  backdrop-filter: blur(18px); transition: width .24s ease, padding .24s ease;
+  backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px); transition: width .24s ease, padding .24s ease;
 }
 .sidebar-collapse { position: absolute; top: 50%; right: -14px; z-index: 2; width: 29px; height: 38px; display: grid; place-items: center; padding: 0; transform: translateY(-50%); border: 1px solid var(--line); border-left: 0; border-radius: 0 18px 18px 0; background: var(--paper); box-shadow: 4px 5px 14px rgba(0,0,0,.08); cursor: pointer; font: 600 21px/1 var(--mono); transition: color .18s ease, background .18s ease; }
 .sidebar-collapse:hover { background: var(--acid); color: #171713; }
@@ -111,7 +113,7 @@ button:focus-visible, input:focus-visible, [tabindex]:focus-visible { outline: 3
 .topbar {
   position: sticky; top: 0; z-index: 8; min-height: 72px; display: flex; align-items: center; gap: 16px;
   padding: 14px clamp(20px, 4vw, 58px); border-bottom: 1px solid var(--line);
-  background: color-mix(in srgb, var(--paper) 86%, transparent); backdrop-filter: blur(18px);
+  background: color-mix(in srgb, var(--paper) 86%, transparent); backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
 }
 .search-wrap { max-width: 660px; flex: 1; display: flex; align-items: center; gap: 10px; padding: 0 14px; border: 1px solid var(--line); background: var(--card); }
 .search-wrap > span { font: 24px/1 var(--serif); transform: rotate(-15deg); }

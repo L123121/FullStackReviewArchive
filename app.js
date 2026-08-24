@@ -1,22 +1,45 @@
 (() => {
-  const sources = window.__REVIEW_SOURCES__ || {};
+  const index = window.__REVIEW_INDEX__ || {};
+  const bodies = window.__REVIEW_BODIES__ || {};
+  const loadedKeys = new Set();
   const labels = { fundamentals: "前端八股", react: "React 生态", handwritten: "手写题", algorithm: "算法题", output: "输出题" };
   const fundamentalModules = ["Vue.js", "React", "JavaScript", "CSS", "浏览器 & 网络", "工程化", "TypeScript", "性能优化", "AI相关"];
   const storageKey = "fe-review-archive-v1";
   const state = loadState();
-  const libraries = Object.fromEntries(Object.entries(sources).map(([key, source]) => [key, parseSource(key, source)]));
-  if (libraries.react && libraries.fundamentals) {
-    libraries.react.questions.forEach(question => {
-      question.category = "React";
-      question.searchText = normalize(`${question.title} ${question.category} ${question.body}`);
+  const libraries = Object.fromEntries(Object.entries(index).map(([key, meta]) => [key, {
+    ...meta,
+    questions: meta.questions.map(question => ({ ...question, body: "", searchText: normalize(`${question.title} ${question.category}`) })),
+  }]));
+  let allQuestions = Object.values(libraries).flatMap(item => item.questions);
+
+  function loadLibrary(key) {
+    return new Promise((resolve, reject) => {
+      if (loadedKeys.has(key) || !libraries[key]) { resolve(); return; }
+      const script = document.createElement("script");
+      script.src = `./content-${key}.js`;
+      script.onload = () => {
+        const data = bodies[key];
+        if (data) {
+          const byId = new Map(data.questions.map(question => [question.id, question]));
+          libraries[key].questions = libraries[key].questions.map(question => {
+            const full = byId.get(question.id) || question;
+            return { ...full, searchText: normalize(`${full.title} ${full.category} ${full.body}`) };
+          });
+          allQuestions = Object.values(libraries).flatMap(item => item.questions);
+        }
+        loadedKeys.add(key);
+        resolve();
+      };
+      script.onerror = () => reject(new Error(`加载题库失败: ${key}`));
+      document.head.appendChild(script);
     });
-    const reactInsertIndex = libraries.fundamentals.questions.findIndex(question => question.category !== "Vue.js");
-    libraries.fundamentals.questions.splice(reactInsertIndex < 0 ? libraries.fundamentals.questions.length : reactInsertIndex, 0, ...libraries.react.questions);
-    libraries.fundamentals.subtitle = "Vue · React · JavaScript · CSS · 浏览器 · 工程化 · TypeScript · 性能 · AI";
-    delete libraries.react;
   }
-  const allQuestions = Object.values(libraries).flatMap(item => item.questions);
+
+  function loadAllLibraries() {
+    return Promise.all(Object.keys(libraries).map(loadLibrary));
+  }
   let currentView = "dashboard";
+  let viewToken = 0;
   let currentQuestionId = allQuestions[0]?.id || "";
   let listFilter = "all";
   let moduleFilter = "all";
@@ -40,7 +63,11 @@
   applyThemeState();
   applySidebarState();
   bindGlobalEvents();
-  if (state.lastView !== "dashboard" && (state.lastView in libraries || state.lastView === "favorites")) {
+  window.addEventListener("popstate", restoreFromHash);
+  window.addEventListener("hashchange", restoreFromHash);
+  if (parseHash()) {
+    restoreFromHash();
+  } else if (state.lastView !== "dashboard" && (state.lastView in libraries || state.lastView === "favorites")) {
     currentView = state.lastView;
     if (state.lastQuestionId) currentQuestionId = state.lastQuestionId;
     switchView(currentView);
@@ -79,46 +106,6 @@
     saveState();
   }
 
-  function parseSource(key, source) {
-    const lines = source.content.replace(/^---[\s\S]*?---\s*/, "").split(/\r?\n/);
-    const targetLevel = Number(source.headingLevel);
-    const questions = [];
-    let category = source.title;
-    let current = null;
-    const categoryLevel = key === "algorithm" ? 1 : Math.max(1, targetLevel - 1);
-
-    for (const line of lines) {
-      const match = line.match(/^(#{1,6})\s+(.+)$/);
-      if (match) {
-        const level = match[1].length;
-        const title = cleanTitle(match[2]);
-        if (level === categoryLevel && level < targetLevel) {
-          if (key !== "fundamentals" || fundamentalModules.includes(title)) category = title;
-        }
-        if (level === targetLevel && isQuestionHeading(key, title)) {
-          if (current) questions.push(current);
-          current = { id: `${key}-${questions.length + 1}`, source: key, category, title, bodyLines: [] };
-          continue;
-        }
-      }
-      if (current) current.bodyLines.push(line);
-    }
-    if (current) questions.push(current);
-    questions.forEach((question, index) => {
-      question.index = index + 1;
-      question.body = question.bodyLines.join("\n").replace(/\n---\s*$/g, "").trim();
-      question.searchText = normalize(`${question.title} ${question.category} ${question.body}`);
-      delete question.bodyLines;
-    });
-    return { ...source, questions };
-  }
-
-  function isQuestionHeading(key, title) {
-    if (key === "output") return /^典型题\s*\d+/.test(title);
-    return /^\d+(?:\.\d+)?[.、\s]/.test(title);
-  }
-
-  function cleanTitle(value) { return value.replace(/\s*⭐+|\s*🔥+/g, " ").replace(/\s+/g, " ").trim(); }
   function normalize(value) { return value.toLowerCase().replace(/\s+/g, ""); }
   function escapeHtml(value = "") { return value.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;"); }
 
@@ -133,10 +120,10 @@
       searchQuery = event.target.value.trim();
       if (!wasSearching && searchQuery) { listFilter = "all"; state.quizMode = false; saveState(); }
       clearTimeout(searchTimer);
-      searchTimer = setTimeout(() => {
+      searchTimer = setTimeout(async () => {
         if (searchQuery && currentView === "dashboard") { searchRedirected = true; switchView("fundamentals", false); }
         else if (!searchQuery && searchRedirected) { searchRedirected = false; switchView("dashboard", true); }
-        else if (currentView !== "dashboard") renderLibrary();
+        else if (currentView !== "dashboard") { await ensureLoaded(currentView); renderLibrary(); }
       }, 150);
     });
     document.addEventListener("click", event => {
@@ -145,7 +132,7 @@
     document.addEventListener("keydown", event => {
       const interactive = isInteractiveElement(document.activeElement);
       if (event.key === "/" && !interactive) { event.preventDefault(); searchInput.focus(); }
-      if (event.key === "Escape") { clearTimeout(searchTimer); searchInput.value = ""; searchQuery = ""; searchInput.blur(); closeMobileSidebar(); if (searchRedirected) { searchRedirected = false; switchView("dashboard", true); } else if (currentView !== "dashboard") renderLibrary(); }
+      if (event.key === "Escape") { clearTimeout(searchTimer); searchInput.value = ""; searchQuery = ""; searchInput.blur(); closeMobileSidebar(); if (searchRedirected) { searchRedirected = false; switchView("dashboard", true); } else if (currentView !== "dashboard") { ensureLoaded(currentView).then(renderLibrary); } }
       if (["ArrowDown", "ArrowUp"].includes(event.key) && currentView !== "dashboard" && !interactive) {
         event.preventDefault(); navigateQuestion(event.key === "ArrowDown" ? 1 : -1, true);
       }
@@ -195,7 +182,52 @@
     sidebarCollapse.title = collapsed ? "展开侧边栏" : "折叠侧边栏";
   }
 
-  function switchView(view, clearSearch = true) {
+  function ensureLoaded(view) {
+    const needAll = view === "favorites" || Boolean(searchQuery);
+    return needAll ? loadAllLibraries() : loadLibrary(view);
+  }
+
+  function hashFor(view, questionId) {
+    if (view === "dashboard") return "#/dashboard";
+    if (questionId) return `#/${view}/${questionId}`;
+    return `#/${view}`;
+  }
+
+  function syncHash() {
+    const target = hashFor(currentView, currentView === "dashboard" ? "" : currentQuestionId);
+    if (location.hash !== target) history.pushState(null, "", target);
+  }
+
+  function parseHash() {
+    const match = location.hash.match(/^#\/([^/]+)(?:\/([^/]+))?/);
+    if (!match) return null;
+    const view = match[1];
+    const id = match[2] || "";
+    if (view === "dashboard") return { view: "dashboard", id: "" };
+    if (view in libraries || view === "favorites") return { view, id };
+    return null;
+  }
+
+  async function restoreFromHash() {
+    const parsed = parseHash();
+    if (!parsed) return;
+    if (parsed.view === "dashboard") {
+      if (currentView !== "dashboard") switchView("dashboard");
+      return;
+    }
+    if (currentView !== parsed.view) {
+      currentView = parsed.view;
+      await ensureLoaded(parsed.view);
+      if (parsed.id && findQuestion(parsed.id)) currentQuestionId = parsed.id;
+      switchView(parsed.view, false);
+    } else if (parsed.id && parsed.id !== currentQuestionId) {
+      await ensureLoaded(parsed.view);
+      selectQuestion(parsed.id);
+    }
+  }
+
+  async function switchView(view, clearSearch = true) {
+    const token = ++viewToken;
     currentView = view;
     state.lastView = view;
     saveState();
@@ -209,7 +241,14 @@
     dashboardView.classList.toggle("active", view === "dashboard");
     libraryView.classList.toggle("active", view !== "dashboard");
     closeMobileSidebar();
-    if (view === "dashboard") renderDashboard(); else renderLibrary();
+    if (view === "dashboard") {
+      renderDashboard();
+    } else {
+      await ensureLoaded(view);
+      if (token !== viewToken) return; // 视图已再次切换,放弃本次渲染
+      renderLibrary();
+    }
+    syncHash();
     window.scrollTo({ top: 0, behavior: preferredScrollBehavior() });
   }
 
@@ -396,6 +435,7 @@
     saveState();
     rememberRecent(id);
     rerenderKeepScroll();
+    syncHash();
     if (singleColumn) document.querySelector(".reader")?.scrollIntoView({ behavior: preferredScrollBehavior(), block: "start" });
     if (focusReader) requestAnimationFrame(focusReaderTitle);
   }

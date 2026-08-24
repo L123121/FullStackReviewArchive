@@ -1,25 +1,25 @@
-param([string]$SourceRoot = "..", [string]$OutputFile = "..\content.js")
+# 构建拆分版题库数据(由 Python 脚本生成 content-index.js + content-<key>.js)
+# 用法(默认源目录为仓库上一级,输出到仓库根):
+#   .\scripts\build-content.ps1
+#   .\scripts\build-content.ps1 -SourceRoot "D:/Obsidian/我的知识库" -OutputDir .
+param(
+  [string]$SourceRoot = "..",
+  [string]$OutputDir = ".."
+)
 $ErrorActionPreference = "Stop"
 $sourceRootPath = (Resolve-Path $SourceRoot).Path
-$outputPath = if ([System.IO.Path]::IsPathRooted($OutputFile)) {
-  [System.IO.Path]::GetFullPath($OutputFile)
+$outputPath = if ([System.IO.Path]::IsPathRooted($OutputDir)) {
+  [System.IO.Path]::GetFullPath($OutputDir)
 } else {
-  [System.IO.Path]::GetFullPath((Join-Path (Get-Location) $OutputFile))
+  [System.IO.Path]::GetFullPath((Join-Path (Get-Location) $OutputDir))
 }
-$sources = [ordered]@{
-  fundamentals = [ordered]@{ title = "前端八股"; subtitle = "Vue · React · JavaScript · CSS · 浏览器 · 工程化 · TypeScript · 性能 · AI"; file = "前端八股.md"; headingLevel = 3 }
-  handwritten = [ordered]@{ title = "高频手写题"; subtitle = "从防抖节流到 Promise 与并发控制"; file = "高频手写题汇总.md"; headingLevel = 2 }
-  algorithm = [ordered]@{ title = "CodeTop 算法题"; subtitle = "Top 60 高频题 · JavaScript 解法"; file = "高频算法题解析.md"; headingLevel = 2 }
-  output = [ordered]@{ title = "代码输出题"; subtitle = "事件循环 · Promise · async/await"; file = "高频代码输出题.md"; headingLevel = 3 }
+$scriptDir = Split-Path -Parent $MyInvocation.MyCommand.Path
+$pyScript = Join-Path $scriptDir "build-content.py"
+if (-not (Get-Command python -ErrorAction SilentlyContinue)) {
+  throw "未找到 python,构建脚本 build-content.py 需要 Python 3"
 }
-$payload = [ordered]@{}
-foreach ($key in $sources.Keys) {
-  $meta = $sources[$key]
-  $path = Join-Path $sourceRootPath $meta.file
-  if (-not (Test-Path $path)) { throw "Missing source file: $path" }
-  $payload[$key] = [ordered]@{ title = $meta.title; subtitle = $meta.subtitle; file = $meta.file; headingLevel = $meta.headingLevel; content = Get-Content -Raw -Encoding UTF8 $path }
+& python $pyScript --src $sourceRootPath --out $outputPath
+if ($LASTEXITCODE -ne 0) {
+  throw "build-content.py 执行失败(exit code $LASTEXITCODE)"
 }
-$json = $payload | ConvertTo-Json -Depth 8 -Compress
-[System.IO.Directory]::CreateDirectory([System.IO.Path]::GetDirectoryName($outputPath)) | Out-Null
-[System.IO.File]::WriteAllText($outputPath, "window.__REVIEW_SOURCES__ = $json;`n", [System.Text.UTF8Encoding]::new($false))
-Write-Output "Generated $outputPath"
+Write-Output "已生成拆分题库文件: content-index.js + content-<key>.js → $outputPath"
