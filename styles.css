@@ -183,7 +183,7 @@ kbd { padding: 3px 6px; border: 1px solid var(--line); border-bottom-width: 2px;
 .filter-chip { padding: 7px 10px; border: 1px solid var(--line); background: transparent; cursor: pointer; color: var(--muted); font: 9px/1 var(--mono); }
 .filter-chip.active { background: var(--ink); color: var(--paper); }
 .question-list { display: grid; gap: 6px; }
-.question-button { width: 100%; padding: 13px 14px; border: 1px solid transparent; background: transparent; cursor: pointer; text-align: left; }
+.question-button { width: 100%; padding: 13px 8px; border: 1px solid transparent; background: transparent; cursor: pointer; text-align: left; }
 .question-button:hover { border-color: var(--line); background: var(--card); }
 .question-button.active { border-color: var(--ink); background: var(--ink); color: var(--paper); }
 .question-button strong { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
