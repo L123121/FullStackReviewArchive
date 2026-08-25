@@ -1,9 +1,7 @@
 (() => {
   const index = window.__REVIEW_INDEX__ || {};
-  const bodies = window.__REVIEW_BODIES__ || {};
   const loadedKeys = new Set();
   const labels = { fundamentals: "前端八股", react: "React 生态", handwritten: "手写题", algorithm: "算法题", output: "输出题" };
-  const fundamentalModules = ["Vue.js", "React", "JavaScript", "CSS", "浏览器 & 网络", "工程化", "TypeScript", "性能优化", "AI相关"];
   const storageKey = "fe-review-archive-v1";
   const state = loadState();
   const libraries = Object.fromEntries(Object.entries(index).map(([key, meta]) => [key, {
@@ -217,11 +215,22 @@
     }
     if (currentView !== parsed.view) {
       currentView = parsed.view;
-      await ensureLoaded(parsed.view);
+      try {
+        await ensureLoaded(parsed.view);
+      } catch (error) {
+        showToast(error?.message || "题库加载失败，请刷新重试");
+        switchView("dashboard");
+        return;
+      }
       if (parsed.id && findQuestion(parsed.id)) currentQuestionId = parsed.id;
       switchView(parsed.view, false);
     } else if (parsed.id && parsed.id !== currentQuestionId) {
-      await ensureLoaded(parsed.view);
+      try {
+        await ensureLoaded(parsed.view);
+      } catch (error) {
+        showToast(error?.message || "题库加载失败，请刷新重试");
+        return;
+      }
       selectQuestion(parsed.id);
     }
   }
@@ -244,7 +253,13 @@
     if (view === "dashboard") {
       renderDashboard();
     } else {
-      await ensureLoaded(view);
+      try {
+        await ensureLoaded(view);
+      } catch (error) {
+        showToast(error?.message || "题库加载失败，请刷新重试");
+        switchView("dashboard");
+        return;
+      }
       if (token !== viewToken) return; // 视图已再次切换,放弃本次渲染
       renderLibrary();
     }
@@ -447,8 +462,8 @@
     state.quizMode = enableQuizMode;
     saveState();
     rememberRecent(id);
-    if (question.source === "fundamentals" || question.source === "react") moduleFilter = question.category;
-    switchView(question.source === "react" ? "fundamentals" : question.source);
+    if (question.source === "fundamentals") moduleFilter = question.category;
+    switchView(question.source);
   }
   function findQuestion(id) { return allQuestions.find(question => question.id === id); }
   function rememberRecent(id) { state.recent = [id, ...state.recent.filter(item => item !== id)].slice(0, 20); saveState(); }
