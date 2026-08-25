@@ -18,7 +18,7 @@
       const script = document.createElement("script");
       script.src = `./content-${key}.js`;
       script.onload = () => {
-        const data = bodies[key];
+        const data = (window.__REVIEW_BODIES__ || {})[key];
         if (data) {
           const byId = new Map(data.questions.map(question => [question.id, question]));
           libraries[key].questions = libraries[key].questions.map(question => {
