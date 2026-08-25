@@ -127,6 +127,7 @@ kbd { padding: 3px 6px; border: 1px solid var(--line); border-bottom-width: 2px;
 .icon-button:hover { border-color: var(--accent); color: var(--accent); }
 .mobile-menu { display: none; }
 .view { display: none; padding: clamp(28px, 5vw, 70px) clamp(20px, 5vw, 72px) 80px; animation: enter .45s ease both; }
+#libraryView { padding-left: clamp(12px, 2vw, 24px); }
 .view.active { display: block; }
 @keyframes enter { from { opacity: 0; transform: translateY(10px); } }
 .hero { position: relative; padding: 10px 0 44px; border-bottom: 1px solid var(--line); }
