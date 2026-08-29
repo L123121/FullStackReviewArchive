@@ -383,11 +383,11 @@
       </div>
       <div class="library-layout">
         <aside class="question-panel">
-          ${currentView === "fundamentals" && !isSearching ? moduleFilterMarkup(library.questions) : ""}
-          <div class="filter-row">
-            ${filterButton("all", "全部")}${filterButton("learning", "复习中")}${filterButton("unmastered", "未掌握")}${filterButton("favorite", "已收藏")}
-          </div>
-          <div class="question-list">${questions.length ? questions.map(questionButton).join("") : `<div class="empty-state"><strong>没有匹配题目</strong><p>尝试清空搜索词或切换筛选条件。</p></div>`}</div>
+          ${questions.length ? `
+            ${currentView === "fundamentals" && !isSearching ? moduleFilterMarkup(library.questions) : ""}
+            <div class="filter-row">${filterButton("all", "全部")}${filterButton("learning", "复习中")}${filterButton("unmastered", "未掌握")}${filterButton("favorite", "已收藏")}</div>
+          ` : ""}
+          <div class="question-list">${questions.length ? questions.map(questionButton).join("") : `<div class="empty-state"><strong>没有匹配题目</strong><p>点击左侧导航可重置筛选。</p></div>`}</div>
         </aside>
         <div class="reader-slot">${activeQuestion ? readerMarkup(activeQuestion) : `<div class="empty-state"><strong>暂无内容</strong><p>这里还没有符合条件的题目。</p></div>`}</div>
       </div>
