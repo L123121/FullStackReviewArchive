@@ -1,5 +1,6 @@
 (() => {
   const index = window.__REVIEW_INDEX__ || {};
+  const libraryPromises = Object.create(null);
   const loadedKeys = new Set();
   const labels = { fundamentals: "前端八股", react: "React 生态", handwritten: "手写题", algorithm: "算法题", output: "输出题" };
   const storageKey = "fe-review-archive-v1";
@@ -9,28 +10,33 @@
     questions: meta.questions.map(question => ({ ...question, body: "", searchText: normalize(`${question.title} ${question.category}`) })),
   }]));
   let allQuestions = Object.values(libraries).flatMap(item => item.questions);
+  const questionById = new Map(allQuestions.map(question => [question.id, question]));
 
   function loadLibrary(key) {
-    return new Promise((resolve, reject) => {
-      if (loadedKeys.has(key) || !libraries[key]) { resolve(); return; }
-      const script = document.createElement("script");
-      script.src = `./content-${key}.js`;
-      script.onload = () => {
-        const data = (window.__REVIEW_BODIES__ || {})[key];
-        if (data) {
+    if (!libraries[key]) return Promise.resolve();
+    if (!libraryPromises[key]) {
+      libraryPromises[key] = new Promise((resolve, reject) => {
+        const script = document.createElement("script");
+        script.src = `./content-${key}.js`;
+        script.onload = () => {
+          const data = (window.__REVIEW_BODIES__ || {})[key];
+          if (!data) { reject(new Error(`题库数据异常: ${key}`)); return; }
           const byId = new Map(data.questions.map(question => [question.id, question]));
           libraries[key].questions = libraries[key].questions.map(question => {
             const full = byId.get(question.id) || question;
-            return { ...full, searchText: normalize(`${full.title} ${full.category} ${full.body}`) };
+            const merged = { ...full, searchText: normalize(`${full.title} ${full.category} ${full.body}`) };
+            questionById.set(merged.id, merged);
+            return merged;
           });
           allQuestions = Object.values(libraries).flatMap(item => item.questions);
-        }
-        loadedKeys.add(key);
-        resolve();
-      };
-      script.onerror = () => reject(new Error(`加载题库失败: ${key}`));
-      document.head.appendChild(script);
-    });
+          loadedKeys.add(key);
+          resolve();
+        };
+        script.onerror = () => reject(new Error(`加载题库失败: ${key}`));
+        document.head.appendChild(script);
+      }).catch(error => { delete libraryPromises[key]; throw error; });
+    }
+    return libraryPromises[key];
   }
 
   function loadAllLibraries() {
@@ -55,6 +61,9 @@
   const sidebarCollapse = document.querySelector("#sidebarCollapse");
   const mobileMenu = document.querySelector("#mobileMenu");
   const themeColor = document.querySelector("#themeColor");
+  const randomButton = document.querySelector("#randomButton");
+  const themeButton = document.querySelector("#themeButton");
+  const toast = document.querySelector("#toast");
 
   reconcileState();
   initializeVisit();
@@ -109,8 +118,8 @@
 
   function bindGlobalEvents() {
     document.querySelectorAll(".nav-item").forEach(button => button.addEventListener("click", () => openLibrary(button.dataset.view)));
-    document.querySelector("#randomButton").addEventListener("click", openRandomQuestion);
-    document.querySelector("#themeButton").addEventListener("click", toggleTheme);
+    randomButton.addEventListener("click", openRandomQuestion);
+    themeButton.addEventListener("click", toggleTheme);
     mobileMenu.addEventListener("click", toggleMobileSidebar);
     sidebarCollapse.addEventListener("click", toggleSidebar);
     searchInput.addEventListener("input", event => {
@@ -121,16 +130,56 @@
       searchTimer = setTimeout(async () => {
         if (searchQuery && currentView === "dashboard") { searchRedirected = true; switchView("fundamentals", false); }
         else if (!searchQuery && searchRedirected) { searchRedirected = false; switchView("dashboard", true); }
-        else if (currentView !== "dashboard") { await ensureLoaded(currentView); renderLibrary(); }
+        else if (currentView !== "dashboard") {
+          try { await ensureLoaded(currentView); }
+          catch (error) { showToast(error?.message || "题库加载失败，请刷新重试"); return; }
+          renderLibrary();
+        }
       }, 150);
     });
+    // 事件委托：视图重渲染后无需重新绑定监听器
+    dashboardView.addEventListener("click", event => {
+      if (!(event.target instanceof Element)) return;
+      const card = event.target.closest("[data-library]");
+      if (card) { openLibrary(card.dataset.library); return; }
+      const recent = event.target.closest("[data-open]");
+      if (recent) openQuestion(recent.dataset.open);
+    });
+    libraryView.addEventListener("click", event => {
+      if (!(event.target instanceof Element)) return;
+      const target = event.target;
+      const copyCode = target.closest("[data-action='copy-code']");
+      if (copyCode) { copyCodeBlock(copyCode); return; }
+      const filterChip = target.closest("[data-filter]");
+      if (filterChip) { listFilter = filterChip.dataset.filter; renderLibrary(); return; }
+      const moduleChip = target.closest("[data-module]");
+      if (moduleChip) { moduleFilter = moduleChip.dataset.module; renderLibrary(); return; }
+      const questionItem = target.closest("[data-question]");
+      if (questionItem) { selectQuestion(questionItem.dataset.question); return; }
+      const levelOption = target.closest("[data-level]");
+      if (levelOption) { setLevel(Number(levelOption.dataset.level)); return; }
+      const action = target.closest("[data-action]");
+      if (!action) return;
+      if (action.dataset.action === "favorite") toggleFavorite();
+      else if (action.dataset.action === "quiz") { state.quizMode = !state.quizMode; saveState(); renderReader(); showToast(state.quizMode ? "背题模式：按空格切换答案" : "已退出背题模式"); }
+      else if (action.dataset.action === "copy") copyCurrentAnswer();
+    });
+    // 悬停预取：鼠标移入导航或题库卡片时提前加载正文分包
+    document.addEventListener("pointerover", event => {
+      if (!(event.target instanceof Element)) return;
+      const hover = event.target;
+      const key = hover.closest(".nav-item")?.dataset.view
+        || hover.closest("[data-library]")?.dataset.library
+        || findQuestion(hover.closest("[data-open]")?.dataset.open || "")?.source;
+      if (key && key in libraries) loadLibrary(key).catch(() => {});
+    }, { passive: true });
     document.addEventListener("click", event => {
       if (sidebar.classList.contains("open") && !sidebar.contains(event.target) && !mobileMenu.contains(event.target)) closeMobileSidebar();
     });
     document.addEventListener("keydown", event => {
       const interactive = isInteractiveElement(document.activeElement);
       if (event.key === "/" && !interactive) { event.preventDefault(); searchInput.focus(); }
-      if (event.key === "Escape") { clearTimeout(searchTimer); searchInput.value = ""; searchQuery = ""; searchInput.blur(); closeMobileSidebar(); if (searchRedirected) { searchRedirected = false; switchView("dashboard", true); } else if (currentView !== "dashboard") { ensureLoaded(currentView).then(renderLibrary); } }
+      if (event.key === "Escape") { clearTimeout(searchTimer); searchInput.value = ""; searchQuery = ""; searchInput.blur(); closeMobileSidebar(); if (searchRedirected) { searchRedirected = false; switchView("dashboard", true); } else if (currentView !== "dashboard") { ensureLoaded(currentView).then(renderLibrary).catch(() => showToast("题库加载失败，请刷新重试")); } }
       if (["ArrowDown", "ArrowUp"].includes(event.key) && currentView !== "dashboard" && !interactive) {
         event.preventDefault(); navigateQuestion(event.key === "ArrowDown" ? 1 : -1, true);
       }
@@ -183,6 +232,11 @@
   function ensureLoaded(view) {
     const needAll = view === "favorites" || Boolean(searchQuery);
     return needAll ? loadAllLibraries() : loadLibrary(view);
+  }
+
+  function isViewReady(view) {
+    if (view === "favorites") return Object.keys(libraries).every(key => loadedKeys.has(key));
+    return loadedKeys.has(view);
   }
 
   function hashFor(view, questionId) {
@@ -253,6 +307,7 @@
     if (view === "dashboard") {
       renderDashboard();
     } else {
+      if (!isViewReady(view)) libraryView.innerHTML = `<div class="empty-state"><strong>正在加载题库…</strong><p>首次打开需要获取题目正文，请稍候。</p></div>`;
       try {
         await ensureLoaded(view);
       } catch (error) {
@@ -295,8 +350,6 @@
         <button type="button" class="recent-item" data-open="${question.id}"><span class="recent-index">0${index + 1}</span><span class="recent-title">${escapeHtml(question.title)}</span><span class="recent-meta">${labels[question.source]} · ${levelLabel(getLevel(question.id))}</span></button>
       `).join("")}</div>` : `<div class="empty-state"><strong>还没有复习记录</strong><p>从任意题库打开一道题，复习轨迹会出现在这里。</p></div>`}
     `;
-    dashboardView.querySelectorAll("[data-library]").forEach(card => card.addEventListener("click", () => openLibrary(card.dataset.library)));
-    dashboardView.querySelectorAll("[data-open]").forEach(item => item.addEventListener("click", () => openQuestion(item.dataset.open)));
   }
 
   function statCard(label, value, suffix) { return `<article class="stat-card"><small>${label}</small><strong>${value}<span> ${suffix}</span></strong></article>`; }
@@ -339,7 +392,6 @@
         <div class="reader-slot">${activeQuestion ? readerMarkup(activeQuestion) : `<div class="empty-state"><strong>暂无内容</strong><p>这里还没有符合条件的题目。</p></div>`}</div>
       </div>
     `;
-    bindLibraryEvents();
   }
 
   function renderReader() {
@@ -347,12 +399,12 @@
     const slot = libraryView.querySelector(".reader-slot");
     if (!slot) return;
     slot.innerHTML = activeQuestion ? readerMarkup(activeQuestion) : `<div class="empty-state"><strong>暂无内容</strong><p>这里还没有符合条件的题目。</p></div>`;
-    bindReaderEvents();
   }
 
   function filterQuestions(base) {
+    const needle = searchQuery ? normalize(searchQuery) : "";
     return base.filter(question => {
-      const matchesSearch = !searchQuery || question.searchText.includes(normalize(searchQuery));
+      const matchesSearch = !needle || question.searchText.includes(needle);
       const level = getLevel(question.id);
       const matchesFilter = listFilter === "all" || (listFilter === "learning" && level === 1) || (listFilter === "unmastered" && level === 0) || (listFilter === "favorite" && state.favorites.includes(question.id));
       const matchesModule = currentView !== "fundamentals" || searchQuery || moduleFilter === "all" || question.category === moduleFilter;
@@ -400,21 +452,6 @@
         <div class="answer ${state.quizMode ? "blurred" : ""}" title="背题模式下按空格显示或隐藏答案">${cachedBodyHtml(question)}</div>
       </div>
     </article>`;
-  }
-
-  function bindLibraryEvents() {
-    libraryView.querySelectorAll("[data-filter]").forEach(button => button.addEventListener("click", () => { listFilter = button.dataset.filter; renderLibrary(); }));
-    libraryView.querySelectorAll("[data-module]").forEach(button => button.addEventListener("click", () => { moduleFilter = button.dataset.module; renderLibrary(); }));
-    libraryView.querySelectorAll("[data-question]").forEach(button => button.addEventListener("click", () => selectQuestion(button.dataset.question)));
-    bindReaderEvents();
-  }
-
-  function bindReaderEvents() {
-    libraryView.querySelector('[data-action="favorite"]')?.addEventListener("click", toggleFavorite);
-    libraryView.querySelectorAll("[data-level]").forEach(button => button.addEventListener("click", () => setLevel(Number(button.dataset.level))));
-    libraryView.querySelector('[data-action="quiz"]')?.addEventListener("click", () => { state.quizMode = !state.quizMode; saveState(); renderReader(); showToast(state.quizMode ? "背题模式：按空格切换答案" : "已退出背题模式"); });
-    libraryView.querySelector('[data-action="copy"]')?.addEventListener("click", copyCurrentAnswer);
-    libraryView.querySelectorAll('[data-action="copy-code"]').forEach(button => button.addEventListener("click", () => copyCodeBlock(button)));
   }
 
   function rerenderKeepScroll() {
@@ -465,7 +502,7 @@
     if (question.source === "fundamentals") moduleFilter = question.category;
     switchView(question.source);
   }
-  function findQuestion(id) { return allQuestions.find(question => question.id === id); }
+  function findQuestion(id) { return questionById.get(id); }
   function rememberRecent(id) { state.recent = [id, ...state.recent.filter(item => item !== id)].slice(0, 20); saveState(); }
   function getLevel(id) { return Number(state.levels[id] || 0); }
   function levelLabel(level) { return ["未掌握", "复习中", "已掌握"][level] || "未掌握"; }
@@ -508,7 +545,6 @@
   function applyThemeState() {
     document.documentElement.dataset.theme = state.theme;
     if (themeColor) themeColor.content = state.theme === "dark" ? "#181814" : "#f0eee6";
-    const themeButton = document.querySelector("#themeButton");
     const nextTheme = state.theme === "dark" ? "浅色" : "深色";
     themeButton.setAttribute("aria-label", `切换为${nextTheme}主题`);
     themeButton.title = `切换为${nextTheme}主题`;
@@ -597,7 +633,6 @@
   }
 
   function showToast(message) {
-    const toast = document.querySelector("#toast");
     toast.textContent = message;
     toast.classList.add("show");
     clearTimeout(toastTimer);
@@ -673,25 +708,25 @@
     return /^(?:https?:|mailto:|tel:|\/|#|\.{1,2}\/)/i.test(href) || !/^[a-z][\w+.-]*:/i.test(href) ? href : "#";
   }
 
+  const JS_KEYWORDS = "as async await break case catch class const continue debugger default delete do else export extends finally for from function get if import in instanceof let new of return set static super switch this throw try typeof var void while with yield";
+  const TS_KEYWORDS = "abstract as async await break case catch class const constructor continue debugger declare default delete do else enum export extends finally for from function implements import in infer instanceof interface keyof let namespace never new null of private protected public readonly return set static super switch this throw try type typeof undefined var void while with yield";
+  const SHELL_KEYWORDS = "if then else elif fi for while in do done case esac function select time until";
+  const POWERSHELL_KEYWORDS = "begin break catch class continue data do dynamicparam else elseif end exit filter finally for foreach from function if in param process return switch throw trap try until while";
+  const PYTHON_KEYWORDS = "and as assert async await break case class continue def del elif else except finally for from global if import in is lambda match nonlocal not or pass raise return try while with yield";
+  const CODE_KEYWORDS = Object.fromEntries(Object.entries({
+    javascript: JS_KEYWORDS, js: JS_KEYWORDS, jsx: JS_KEYWORDS,
+    typescript: TS_KEYWORDS, ts: TS_KEYWORDS, tsx: TS_KEYWORDS,
+    css: "important inherit initial unset none block inline flex grid absolute relative fixed sticky",
+    bash: SHELL_KEYWORDS, sh: SHELL_KEYWORDS, shell: SHELL_KEYWORDS,
+    powershell: POWERSHELL_KEYWORDS, ps1: POWERSHELL_KEYWORDS,
+    python: PYTHON_KEYWORDS, py: PYTHON_KEYWORDS,
+  }).map(([language, words]) => [language, new Set(words.split(/\s+/).filter(Boolean))]));
+  const EMPTY_KEYWORDS = new Set();
+  const HASH_COMMENT_LANGUAGES = new Set(["bash", "sh", "shell", "powershell", "ps1", "python", "py", "ruby", "rb", "yaml", "yml"]);
+
   function highlightCode(code, language) {
     const normalizedLanguage = language.toLowerCase().replace(/^language-/, "").split(/\s+/)[0];
-    const keywords = new Set(({
-      javascript: "as async await break case catch class const continue debugger default delete do else export extends finally for from function get if import in instanceof let new of return set static super switch this throw try typeof var void while with yield",
-      js: "as async await break case catch class const continue debugger default delete do else export extends finally for from function get if import in instanceof let new of return set static super switch this throw try typeof var void while with yield",
-      typescript: "abstract as async await break case catch class const constructor continue debugger declare default delete do else enum export extends finally for from function implements import in infer instanceof interface keyof let namespace never new null of private protected public readonly return set static super switch this throw try type typeof undefined var void while with yield",
-      ts: "abstract as async await break case catch class const constructor continue debugger declare default delete do else enum export extends finally for from function implements import in infer instanceof interface keyof let namespace never new null of private protected public readonly return set static super switch this throw try type typeof undefined var void while with yield",
-      jsx: "as async await break case catch class const continue debugger default delete do else export extends finally for from function get if import in instanceof let new of return set static super switch this throw try typeof var void while with yield",
-      tsx: "abstract as async await break case catch class const constructor continue debugger declare default delete do else enum export extends finally for from function implements import in infer instanceof interface keyof let namespace never new null of private protected public readonly return set static super switch this throw try type typeof undefined var void while with yield",
-      css: "important inherit initial unset none block inline flex grid absolute relative fixed sticky",
-      bash: "if then else elif fi for while in do done case esac function select time until",
-      sh: "if then else elif fi for while in do done case esac function select time until",
-      shell: "if then else elif fi for while in do done case esac function select time until",
-      powershell: "begin break catch class continue data do dynamicparam else elseif end exit filter finally for foreach from function if in param process return switch throw trap try until while",
-      ps1: "begin break catch class continue data do dynamicparam else elseif end exit filter finally for foreach from function if in param process return switch throw trap try until while",
-      python: "and as assert async await break case class continue def del elif else except finally for from global if import in is lambda match nonlocal not or pass raise return try while with yield",
-      py: "and as assert async await break case class continue def del elif else except finally for from global if import in is lambda match nonlocal not or pass raise return try while with yield"
-    }[normalizedLanguage] || "").split(/\s+/).filter(Boolean));
-    const hashCommentLanguages = new Set(["bash", "sh", "shell", "powershell", "ps1", "python", "py", "ruby", "rb", "yaml", "yml"]);
+    const keywords = CODE_KEYWORDS[normalizedLanguage] || EMPTY_KEYWORDS;
     const tokenPattern = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|<!--[\s\S]*?-->|#[^\n]*|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\b\d+(?:\.\d+)?\b|\b[A-Za-z_$][\w$-]*\b)/g;
     let output = "";
     let lastIndex = 0;
@@ -700,15 +735,15 @@
       const token = match[0];
       const index = match.index;
       output += escapeHtml(code.slice(lastIndex, index));
-      const tokenClass = codeTokenClass(token, normalizedLanguage, code, index, keywords, hashCommentLanguages);
+      const tokenClass = codeTokenClass(token, normalizedLanguage, code, index, keywords);
       output += tokenClass ? `<span class="code-token ${tokenClass}">${escapeHtml(token)}</span>` : escapeHtml(token);
       lastIndex = index + token.length;
     }
     return output + escapeHtml(code.slice(lastIndex));
   }
 
-  function codeTokenClass(token, language, code, index, keywords, hashCommentLanguages) {
-    if (token.startsWith("//") || token.startsWith("/*") || token.startsWith("<!--") || (token.startsWith("#") && hashCommentLanguages.has(language))) return "code-token-comment";
+  function codeTokenClass(token, language, code, index, keywords) {
+    if (token.startsWith("//") || token.startsWith("/*") || token.startsWith("<!--") || (token.startsWith("#") && HASH_COMMENT_LANGUAGES.has(language))) return "code-token-comment";
     if (/^["'`]/.test(token)) return "code-token-string";
     if (/^\d/.test(token)) return "code-token-number";
     if (["true", "false", "null", "undefined", "NaN", "Infinity"].includes(token)) return "code-token-literal";
