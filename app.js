@@ -2,7 +2,8 @@
   const index = window.__REVIEW_INDEX__ || {};
   const libraryPromises = Object.create(null);
   const loadedKeys = new Set();
-  const labels = { fundamentals: "前端八股", react: "React 生态", handwritten: "手写题", algorithm: "算法题", output: "输出题" };
+  const labels = { fundamentals: "前端八股", react: "React 生态", backend: "后端八股", handwritten: "手写题", algorithm: "算法题", output: "输出题" };
+  const moduleViews = new Set(["fundamentals", "backend"]);
   const storageKey = "fe-review-archive-v1";
   const state = loadState();
   const libraries = Object.fromEntries(Object.entries(index).map(([key, meta]) => [key, {
@@ -102,7 +103,7 @@
     state.visits = Array.isArray(state.visits) ? [...new Set(state.visits.filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day)))].slice(-120) : [];
     state.theme = state.theme === "dark" ? "dark" : "light";
     state.sidebarCollapsed = Boolean(state.sidebarCollapsed);
-    state.lastView = ["dashboard", "fundamentals", "handwritten", "algorithm", "output", "favorites"].includes(state.lastView) ? state.lastView : "dashboard";
+    state.lastView = ["dashboard", "fundamentals", "backend", "handwritten", "algorithm", "output", "favorites"].includes(state.lastView) ? state.lastView : "dashboard";
     state.lastQuestionId = validIds.has(state.lastQuestionId) ? state.lastQuestionId : "";
     saveState();
   }
@@ -333,7 +334,7 @@
       <div class="hero">
         <div class="hero-kicker">PERSONAL REVIEW SYSTEM / 2026</div>
         <h2>把零散知识，整理成<br /><em>随时可调用</em>的答案。</h2>
-        <p>面向前端面试的个人复习工作台。覆盖基础八股、React 生态、手写实现、CodeTop 高频算法与事件循环输出题，记录每一道题的掌握状态。</p>
+        <p>面向技术面试的个人复习工作台。覆盖前端八股、后端八股、手写实现、CodeTop 高频算法与事件循环输出题，记录每一道题的掌握状态。</p>
       </div>
       <div class="stat-grid">
         ${statCard("题库总量", allQuestions.length, "道题")}
@@ -384,7 +385,7 @@
       <div class="library-layout">
         <aside class="question-panel">
           ${questions.length ? `
-            ${currentView === "fundamentals" && !isSearching ? moduleFilterMarkup(library.questions) : ""}
+            ${moduleViews.has(currentView) && !isSearching ? moduleFilterMarkup(library.questions) : ""}
             <div class="filter-row">${filterButton("all", "全部")}${filterButton("learning", "复习中")}${filterButton("unmastered", "未掌握")}${filterButton("favorite", "已收藏")}</div>
           ` : ""}
           <div class="question-list">${questions.length ? questions.map(questionButton).join("") : `<div class="empty-state"><strong>没有匹配题目</strong><p>点击左侧导航可重置筛选。</p></div>`}</div>
@@ -407,7 +408,7 @@
       const matchesSearch = !needle || question.searchText.includes(needle);
       const level = getLevel(question.id);
       const matchesFilter = listFilter === "all" || (listFilter === "learning" && level === 1) || (listFilter === "unmastered" && level === 0) || (listFilter === "favorite" && state.favorites.includes(question.id));
-      const matchesModule = currentView !== "fundamentals" || searchQuery || moduleFilter === "all" || question.category === moduleFilter;
+      const matchesModule = !moduleViews.has(currentView) || searchQuery || moduleFilter === "all" || question.category === moduleFilter;
       return matchesSearch && matchesFilter && matchesModule;
     });
   }
@@ -499,7 +500,7 @@
     state.quizMode = enableQuizMode;
     saveState();
     rememberRecent(id);
-    if (question.source === "fundamentals") moduleFilter = question.category;
+    if (moduleViews.has(question.source)) moduleFilter = question.category;
     switchView(question.source);
   }
   function findQuestion(id) { return questionById.get(id); }

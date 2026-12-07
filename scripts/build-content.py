@@ -2,7 +2,7 @@
 # -*- coding: utf-8 -*-
 """构建拆分版题库数据。
 
-读取 Obsidian 知识库中的 4 个 Markdown 源文件,生成:
+读取 Obsidian 知识库中的 5 个 Markdown 源文件,生成:
   - content-index.js           元数据(题目 id/title/category/index,不含 body),首屏加载
   - content-<key>.js           每题库完整数据(含 body),进入该题库时才懒加载
 
@@ -17,6 +17,7 @@ import re
 
 SOURCES = [
     {"key": "fundamentals", "title": "前端八股", "subtitle": "Vue · React · JavaScript · CSS · 浏览器 · 工程化 · TypeScript · 性能 · AI", "file": "前端八股.md", "headingLevel": 3},
+    {"key": "backend", "title": "后端八股", "subtitle": "Go · 并发 · GC · 网络 · MySQL · Redis · 分布式", "file": "后端八股.md", "headingLevel": 3},
     {"key": "handwritten", "title": "高频手写题", "subtitle": "从防抖节流到 Promise 与并发控制", "file": "高频手写题汇总.md", "headingLevel": 2},
     {"key": "algorithm", "title": "CodeTop 算法题", "subtitle": "Top 60 高频题 · JavaScript 解法", "file": "高频算法题解析.md", "headingLevel": 2},
     {"key": "output", "title": "代码输出题", "subtitle": "事件循环 · Promise · async/await", "file": "高频代码输出题.md", "headingLevel": 3},
@@ -29,12 +30,12 @@ def clean_title(value):
     return re.sub(r"\s*[⭐🔥]+", " ", value).replace("\u3000", " ")
 
 
-def parse_source(key, content, heading_level):
+def parse_source(key, content, heading_level, fallback_category):
     """与 app.js parseSource 等价:按标题层级切分题目。"""
     content = re.sub(r"^---[\s\S]*?---\s*", "", content)
     lines = content.split("\n")
     questions = []
-    category = None
+    category = fallback_category
     current = None
     category_level = 1 if key == "algorithm" else max(1, heading_level - 1)
 
@@ -83,7 +84,7 @@ def main():
             raise SystemExit(f"Missing source file: {path}")
         with open(path, encoding="utf-8") as f:
             content = f.read()
-        questions = parse_source(meta["key"], content, meta["headingLevel"])
+        questions = parse_source(meta["key"], content, meta["headingLevel"], meta["title"])
         index_payload[meta["key"]] = {
             "title": meta["title"],
             "subtitle": meta["subtitle"],
