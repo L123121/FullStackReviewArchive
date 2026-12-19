@@ -30,6 +30,7 @@
             return merged;
           });
           allQuestions = Object.values(libraries).flatMap(item => item.questions);
+          if (data.helpers) libraries[key].helpers = data.helpers;
           loadedKeys.add(key);
           resolve();
         };
@@ -87,7 +88,7 @@
   updateStreak();
 
   function loadState() {
-    const defaults = { theme: "light", favorites: [], levels: {}, recent: [], quizMode: false, visits: [], sidebarCollapsed: false, lastView: "dashboard", lastQuestionId: "", idVersion: 2 };
+    const defaults = { theme: "light", favorites: [], levels: {}, srs: {}, recent: [], quizMode: false, visits: [], sidebarCollapsed: false, lastView: "dashboard", lastQuestionId: "", idVersion: 3 };
     try {
       const saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
       return { ...defaults, ...saved, idVersion: saved.idVersion || 1, quizMode: false };
@@ -100,19 +101,20 @@
   }
 
   function legacyIdMap() {
-    return new Map(allQuestions.map(question => [`${question.source}-${question.index}`, question.id]));
+    return window.__REVIEW_LEGACY_IDS__ || {};
   }
 
-  function remapLegacyIds(id, map = legacyIdMap()) { return map.get(id) || id; }
+  function remapLegacyIds(id, map = legacyIdMap()) { return map[id] || id; }
 
   function migrateLegacyIds() {
-    if (state.idVersion >= 2) return;
+    if (state.idVersion >= 3) return;
     const map = legacyIdMap();
     state.favorites = (Array.isArray(state.favorites) ? state.favorites : []).map(id => remapLegacyIds(id, map));
     state.recent = (Array.isArray(state.recent) ? state.recent : []).map(id => remapLegacyIds(id, map));
     state.levels = Object.fromEntries(Object.entries(state.levels || {}).map(([id, level]) => [remapLegacyIds(id, map), level]));
+    state.srs = Object.fromEntries(Object.entries(state.srs && typeof state.srs === "object" ? state.srs : {}).map(([id, item]) => [remapLegacyIds(id, map), item]));
     state.lastQuestionId = remapLegacyIds(state.lastQuestionId || "", map);
-    state.idVersion = 2;
+    state.idVersion = 3;
   }
 
   function reconcileState() {
@@ -121,6 +123,12 @@
     state.favorites = [...new Set(Array.isArray(state.favorites) ? state.favorites.filter(id => validIds.has(id)) : [])];
     state.recent = [...new Set(Array.isArray(state.recent) ? state.recent.filter(id => validIds.has(id)) : [])].slice(0, 20);
     state.levels = Object.fromEntries(Object.entries(state.levels || {}).filter(([id, level]) => validIds.has(id) && [0, 1, 2].includes(Number(level))));
+    state.srs = Object.fromEntries(Object.entries(state.srs && typeof state.srs === "object" ? state.srs : {})
+      .filter(([id, item]) => validIds.has(id) && item && typeof item.due === "string" && /^\d{4}-\d{2}-\d{2}$/.test(item.due))
+      .map(([id, item]) => [id, { due: item.due, interval: Math.max(0, Number(item.interval) || 0) }]));
+    for (const id of Object.keys(state.levels)) {
+      if (!state.srs[id]) state.srs[id] = { due: localDateKey(new Date()), interval: 0 };
+    }
     state.visits = Array.isArray(state.visits) ? [...new Set(state.visits.filter(day => /^\d{4}-\d{2}-\d{2}$/.test(day)))].slice(-120) : [];
     state.theme = state.theme === "dark" ? "dark" : "light";
     state.sidebarCollapsed = Boolean(state.sidebarCollapsed);
@@ -169,6 +177,8 @@
       if (!(event.target instanceof Element)) return;
       const card = event.target.closest("[data-library]");
       if (card) { openLibrary(card.dataset.library); return; }
+      const moduleLink = event.target.closest("[data-module-source]");
+      if (moduleLink) { openModule(moduleLink.dataset.moduleSource, moduleLink.dataset.moduleCategory); return; }
       const recent = event.target.closest("[data-open]");
       if (recent) openQuestion(recent.dataset.open);
     });
@@ -292,6 +302,7 @@
     if (!parsed) return;
     if (parsed.view === "dashboard") {
       if (currentView !== "dashboard") switchView("dashboard");
+      else renderDashboard();
       return;
     }
     if (currentView !== parsed.view) {
@@ -353,6 +364,9 @@
     const mastered = allQuestions.filter(question => getLevel(question.id) === 2).length;
     const inProgress = allQuestions.filter(question => getLevel(question.id) === 1).length;
     const favoriteCount = state.favorites.length;
+    const due = dueQuestions();
+    const duePreview = due.slice(0, 6);
+    const weak = weakModules();
     const completion = allQuestions.length ? Math.round(mastered / allQuestions.length * 100) : 0;
     const recent = state.recent.map(id => findQuestion(id)).filter(Boolean).slice(0, 6);
     updateDocumentTitle("");
@@ -366,18 +380,66 @@
       <div class="stat-grid">
         ${statCard("题库总量", allQuestions.length, "道题")}
         ${statCard("已经掌握", mastered, `完成 ${completion}%`)}
+        ${statCard("今日待复习", due.length, "道到期")}
         ${statCard("复习进行中", inProgress, "继续保持")}
         ${statCard("重点收藏", favoriteCount, "待强化")}
       </div>
+      <div class="section-head"><h3>今日待复习</h3><p>DUE TODAY / ${due.length}</p></div>
+      ${duePreview.length ? `<div class="recent-list">${duePreview.map((question, index) => `
+        <button type="button" class="recent-item" data-open="${question.id}"><span class="recent-index">0${index + 1}</span><span class="recent-title">${titleHtml(question.title)}</span><span class="recent-meta">${labels[question.source]} · ${levelLabel(getLevel(question.id))}</span></button>
+      `).join("")}</div>${due.length > duePreview.length ? `<p class="section-note">还有 ${due.length - duePreview.length} 道待复习，可在任意题库中用「待复习」筛选，或点击右上角随机抽题。</p>` : ""}` : `<div class="empty-state"><strong>今日没有待复习题目</strong><p>标记掌握度后，系统会按间隔安排下一次复习。</p></div>`}
       <div class="section-head"><h3>题库档案</h3><p>SELECT A COLLECTION</p></div>
       <div class="collection-grid">
         ${Object.entries(libraries).map(([key, library], index) => collectionCard(key, library, index + 1)).join("")}
       </div>
+      <div class="section-head"><h3>薄弱模块</h3><p>LOWEST MASTERY</p></div>
+      ${weak.length ? `<div class="weak-list">${weak.map(item => {
+        const percent = item.total ? Math.round(item.mastered / item.total * 100) : 0;
+        return `<button type="button" class="weak-item" data-module-source="${item.source}" data-module-category="${escapeHtml(item.category)}"><span class="weak-name">${escapeHtml(item.category)}<small>${labels[item.source]}</small></span><span class="weak-progress">${item.mastered} / ${item.total}<span class="progress-rail"><i style="width:${percent}%"></i></span></span></button>`;
+      }).join("")}</div>` : `<div class="empty-state"><strong>暂无模块数据</strong></div>`}
       <div class="section-head"><h3>最近复习</h3><p>LOCAL HISTORY / ${recent.length}</p></div>
       ${recent.length ? `<div class="recent-list">${recent.map((question, index) => `
-        <button type="button" class="recent-item" data-open="${question.id}"><span class="recent-index">0${index + 1}</span><span class="recent-title">${escapeHtml(question.title)}</span><span class="recent-meta">${labels[question.source]} · ${levelLabel(getLevel(question.id))}</span></button>
+        <button type="button" class="recent-item" data-open="${question.id}"><span class="recent-index">0${index + 1}</span><span class="recent-title">${titleHtml(question.title)}</span><span class="recent-meta">${labels[question.source]} · ${levelLabel(getLevel(question.id))}</span></button>
       `).join("")}</div>` : `<div class="empty-state"><strong>还没有复习记录</strong><p>从任意题库打开一道题，复习轨迹会出现在这里。</p></div>`}
     `;
+  }
+
+  function todayKey() { return localDateKey(new Date()); }
+  function dateKeyAfter(days) { const date = new Date(); date.setDate(date.getDate() + days); return localDateKey(date); }
+  function isDue(id) { const item = state.srs?.[id]; return Boolean(item && item.due <= todayKey()); }
+  function dueQuestions() { return allQuestions.filter(question => isDue(question.id)); }
+  function scheduleReview(id, level) {
+    const prev = state.srs?.[id];
+    let interval = 0;
+    if (level === 1) interval = 1;
+    else if (level === 2) interval = prev && prev.interval >= 1 ? Math.min(prev.interval * 2, 30) : 3;
+    state.srs[id] = { due: dateKeyAfter(interval), interval };
+  }
+  function weakModules() {
+    const modules = [];
+    for (const source of moduleViews) {
+      const library = libraries[source];
+      if (!library) continue;
+      const byCategory = new Map();
+      for (const question of library.questions) {
+        if (!byCategory.has(question.category)) byCategory.set(question.category, { source, category: question.category, total: 0, mastered: 0 });
+        const item = byCategory.get(question.category);
+        item.total += 1;
+        if (getLevel(question.id) === 2) item.mastered += 1;
+      }
+      modules.push(...byCategory.values());
+    }
+    return modules.sort((a, b) => (a.mastered / a.total) - (b.mastered / b.total) || b.total - a.total).slice(0, 6);
+  }
+  function openModule(source, category) {
+    searchRedirected = false;
+    searchQuery = "";
+    searchInput.value = "";
+    listFilter = "all";
+    moduleFilter = category;
+    state.quizMode = false;
+    saveState();
+    switchView(source, false);
   }
 
   function statCard(label, value, suffix) { return `<article class="stat-card"><small>${label}</small><strong>${value}<span> ${suffix}</span></strong></article>`; }
@@ -404,7 +466,7 @@
       saveState();
     }
     const pageTitle = isSearching ? `搜索：${searchQuery}` : library.title;
-    updateDocumentTitle(activeQuestion ? `${activeQuestion.title} · ${pageTitle}` : pageTitle);
+    updateDocumentTitle(activeQuestion ? `${plainTitle(activeQuestion.title)} · ${pageTitle}` : pageTitle);
 
     libraryView.innerHTML = `
       <div class="library-header">
@@ -413,11 +475,11 @@
       </div>
       <div class="library-layout">
         <aside class="question-panel">
-          ${questions.length ? `
-            ${moduleViews.has(currentView) && !isSearching ? moduleFilterMarkup(library.questions) : ""}
-            <div class="filter-row">${filterButton("all", "全部")}${filterButton("learning", "复习中")}${filterButton("unmastered", "未掌握")}${filterButton("favorite", "已收藏")}</div>
+          ${library.questions.length && !isSearching ? `
+            ${moduleViews.has(currentView) ? moduleFilterMarkup(library.questions) : ""}
+            <div class="filter-row">${filterButton("all", "全部")}${filterButton("due", "待复习")}${filterButton("learning", "复习中")}${filterButton("unmastered", "未掌握")}${filterButton("favorite", "已收藏")}</div>
           ` : ""}
-          <div class="question-list">${questions.length ? questions.map(question => questionButton(question, isSearching || isFavorites)).join("") : `<div class="empty-state"><strong>没有匹配题目</strong><p>点击左侧导航可重置筛选。</p></div>`}</div>
+          <div class="question-list">${questions.length ? questions.map(question => questionButton(question, isSearching || isFavorites)).join("") : `<div class="empty-state"><strong>没有匹配题目</strong><p>调整上方筛选，或点击左侧导航重置。</p></div>`}</div>
         </aside>
         <div class="reader-slot">${activeQuestion ? readerMarkup(activeQuestion) : `<div class="empty-state"><strong>暂无内容</strong><p>这里还没有符合条件的题目。</p></div>`}</div>
       </div>
@@ -436,7 +498,7 @@
     return base.filter(question => {
       const matchesSearch = !needle || question.searchText.includes(needle);
       const level = getLevel(question.id);
-      const matchesFilter = listFilter === "all" || (listFilter === "learning" && level === 1) || (listFilter === "unmastered" && level === 0) || (listFilter === "favorite" && state.favorites.includes(question.id));
+      const matchesFilter = listFilter === "all" || (listFilter === "due" && isDue(question.id)) || (listFilter === "learning" && level === 1) || (listFilter === "unmastered" && level === 0) || (listFilter === "favorite" && state.favorites.includes(question.id));
       const matchesModule = !moduleViews.has(currentView) || searchQuery || moduleFilter === "all" || question.category === moduleFilter;
       return matchesSearch && matchesFilter && matchesModule;
     });
@@ -451,8 +513,12 @@
     const favorite = state.favorites.includes(question.id) ? "★" : "";
     const active = question.id === currentQuestionId;
     const meta = showSource ? `${labels[question.source] || question.source} · ${question.category}` : question.category;
-    return `<button type="button" class="question-button ${active ? "active" : ""}" data-question="${question.id}" aria-current="${active}"><strong>${escapeHtml(question.title)}</strong><span><i>${escapeHtml(meta)}</i><i>${favorite} ${levelLabel(getLevel(question.id))}</i></span></button>`;
+    return `<button type="button" class="question-button ${active ? "active" : ""}" data-question="${question.id}" aria-current="${active}"><strong>${titleHtml(question.title)}</strong><span><i>${escapeHtml(meta)}</i><i>${favorite} ${levelLabel(getLevel(question.id))}</i></span></button>`;
   }
+
+  function displayTitle(title = "") { return title.replace(/^\s*\d+(?:\.\d+)?[.、\s]\s*/, ""); }
+  function plainTitle(title = "") { return displayTitle(title).replace(/`/g, ""); }
+  function titleHtml(title = "") { return escapeHtml(displayTitle(title)).replace(/`([^`]+)`/g, "<code>$1</code>"); }
 
   function updateDocumentTitle(title) {
     document.title = title ? `${title} · 全栈复习档案馆` : "全栈复习档案馆";
@@ -483,7 +549,8 @@
           </div>
         </section>
         <div class="question-no">${labels[question.source]} / ${escapeHtml(question.category)} / NO.${String(question.index).padStart(3, "0")}</div>
-        <h1 id="${titleId}" tabindex="-1">${escapeHtml(question.title)}</h1>
+        <h1 id="${titleId}" tabindex="-1">${titleHtml(question.title)}</h1>
+        ${helpersMarkup(question)}
         <div class="answer ${state.quizMode ? "blurred" : ""}" title="背题模式下按空格显示或隐藏答案">${cachedBodyHtml(question)}</div>
       </div>
     </article>`;
@@ -545,17 +612,18 @@
   function levelLabel(level) { return ["未掌握", "复习中", "已掌握"][level] || "未掌握"; }
   function levelDescription(level) { return ["建议先阅读答案，再尝试脱稿复述。", "建议开启背题模式，检查遗漏的关键点。", "你已经可以不看答案完整讲清楚这道题。"][level]; }
   function masteryButton(value, icon, label, description, activeLevel) { return `<button type="button" class="mastery-option mastery-${value} ${value === activeLevel ? "active" : ""}" data-level="${value}" aria-pressed="${value === activeLevel}"><b>${icon}</b><span><strong>${label}</strong><small>${description}</small></span></button>`; }
-  function setLevel(level) { state.levels[currentQuestionId] = level; saveState(); recordVisit(); rerenderKeepScroll(); showToast(`已标记为：${levelLabel(level)}`); }
+  function setLevel(level) { state.levels[currentQuestionId] = level; scheduleReview(currentQuestionId, level); saveState(); recordVisit(); rerenderKeepScroll(); showToast(`已标记为：${levelLabel(level)}`); }
   function toggleFavorite() { state.favorites = state.favorites.includes(currentQuestionId) ? state.favorites.filter(id => id !== currentQuestionId) : [currentQuestionId, ...state.favorites]; saveState(); recordVisit(); rerenderKeepScroll(); showToast(state.favorites.includes(currentQuestionId) ? "已加入收藏" : "已取消收藏"); }
 
   function openRandomQuestion() {
-    const pool = allQuestions.filter(question => getLevel(question.id) < 2);
+    const due = dueQuestions();
+    const pool = due.length ? due : allQuestions.filter(question => getLevel(question.id) < 2);
     const source = pool.length ? pool : allQuestions;
     const candidates = source.length > 1 ? source.filter(question => question.id !== currentQuestionId) : source;
     const question = candidates[Math.floor(Math.random() * candidates.length)];
     if (question) {
       openQuestion(question.id, true);
-      showToast("已随机抽题，答案已隐藏");
+      showToast(due.length ? "已随机抽取一道待复习题目，答案已隐藏" : "已随机抽题，答案已隐藏");
     }
   }
 
@@ -581,10 +649,11 @@
   function exportProgress() {
     const payload = {
       app: "review-archive",
-      version: 2,
+      version: 3,
       exportedAt: new Date().toISOString(),
       favorites: state.favorites,
       levels: state.levels,
+      srs: state.srs,
       recent: state.recent,
       visits: state.visits,
     };
@@ -615,9 +684,11 @@
       const importedFavorites = remapList(source.favorites);
       const importedRecent = remapList(source.recent);
       const importedLevels = Object.fromEntries(Object.entries(source.levels && typeof source.levels === "object" ? source.levels : {}).map(([id, level]) => [remapLegacyIds(id, map), Number(level)]));
+      const importedSrs = Object.fromEntries(Object.entries(source.srs && typeof source.srs === "object" ? source.srs : {}).map(([id, item]) => [remapLegacyIds(id, map), item]));
       state.favorites = [...new Set([...state.favorites, ...importedFavorites])];
       state.recent = [...new Set([...state.recent, ...importedRecent])].slice(0, 20);
       state.levels = { ...state.levels, ...importedLevels };
+      state.srs = { ...state.srs, ...importedSrs };
       state.visits = [...new Set([...state.visits, ...(Array.isArray(source.visits) ? source.visits : [])])].sort().slice(-120);
       reconcileState();
       updateStreak();
@@ -640,7 +711,7 @@
   async function copyCurrentAnswer() {
     const question = findQuestion(currentQuestionId);
     if (!question) return;
-    const text = `${question.title}\n\n${question.body}`;
+    const text = `${plainTitle(question.title)}\n\n${question.body}`;
     const ok = await copyText(text);
     if (!ok) showToast("复制失败，请手动选择文本");
     if (ok) {
@@ -728,9 +799,32 @@
     toastTimer = setTimeout(() => toast.classList.remove("show"), 1800);
   }
 
+  function relativeReviewLabel(dateText) {
+    const then = new Date(`${dateText}T00:00:00`);
+    if (Number.isNaN(then.getTime())) return dateText;
+    const days = Math.max(0, Math.floor((Date.now() - then.getTime()) / 86400000));
+    if (days < 1) return "今天";
+    if (days < 30) return `${days} 天前`;
+    const months = Math.floor(days / 30);
+    if (months < 12) return `${months} 个月前`;
+    return `${Math.floor(days / 365)} 年前`;
+  }
+
   function cachedBodyHtml(question) {
-    if (!(question.id in htmlCache)) htmlCache[question.id] = markdownToHtml(question.body);
+    if (!(question.id in htmlCache)) {
+      let body = question.body;
+      if (question.source === "algorithm") body = body.replace(/(\*\*最近考察：\*\*\s*)(\d{4}-\d{2}-\d{2})/g, (_, prefix, date) => `${prefix}${relativeReviewLabel(date)}`);
+      htmlCache[question.id] = markdownToHtml(body);
+    }
     return htmlCache[question.id];
+  }
+
+  function helpersMarkup(question) {
+    const helpers = libraries[question.source]?.helpers;
+    if (!helpers) return "";
+    const cacheKey = `helpers:${question.source}`;
+    if (!(cacheKey in htmlCache)) htmlCache[cacheKey] = markdownToHtml(helpers);
+    return `<details class="helper-panel"><summary>公共辅助代码（本地自测依赖）</summary><div class="answer helper-body">${htmlCache[cacheKey]}</div></details>`;
   }
 
   function markdownToHtml(markdown) {
@@ -769,6 +863,19 @@
       if (/^---+$/.test(trimmed)) { closeList(); out.push("<hr>"); continue; }
       const heading = trimmed.match(/^(#{2,6})\s+(.+)$/);
       if (heading) { closeList(); const level = Math.min(4, heading[1].length); out.push(`<h${level}>${inlineMarkdown(heading[2])}</h${level}>`); continue; }
+      const callout = trimmed.match(/^>\s*\[!(\w+)\]\s*(.*)$/);
+      if (callout) {
+        closeList();
+        const contentLines = [];
+        while (index + 1 < lines.length && /^>\s?/.test(lines[index + 1].trim())) {
+          index += 1;
+          const text = lines[index].trim().replace(/^>\s?/, "");
+          if (text) contentLines.push(`<p>${inlineMarkdown(text)}</p>`);
+        }
+        const calloutTitle = callout[2].trim() || callout[1];
+        out.push(`<blockquote class="callout"><strong class="callout-title">${inlineMarkdown(calloutTitle)}</strong>${contentLines.join("")}</blockquote>`);
+        continue;
+      }
       if (/^>\s?/.test(trimmed)) { closeList(); out.push(`<blockquote>${inlineMarkdown(trimmed.replace(/^>\s?/, ""))}</blockquote>`); continue; }
       const unordered = trimmed.match(/^[-*+]\s+(.+)$/);
       const ordered = trimmed.match(/^\d+[.)]\s+(.+)$/);
@@ -786,7 +893,7 @@
 
   function inlineMarkdown(value) {
     const codeSpans = [];
-    const protectedText = escapeHtml(value).replace(/`([^`]+)`/g, (_, code) => {
+    const protectedText = escapeHtml(value).replace(/&lt;br\s*\/?&gt;/gi, "<br>").replace(/`([^`]+)`/g, (_, code) => {
       codeSpans.push(`<code>${code}</code>`);
       return `\u0000${codeSpans.length - 1}\u0000`;
     });
@@ -831,6 +938,7 @@
   }).map(([language, words]) => [language, new Set(words.split(/\s+/).filter(Boolean))]));
   const EMPTY_KEYWORDS = new Set();
   const HASH_COMMENT_LANGUAGES = new Set(["bash", "sh", "shell", "powershell", "ps1", "python", "py", "ruby", "rb", "yaml", "yml"]);
+  const TAG_LANGUAGES = new Set(["html", "vue", "xml"]);
 
   function highlightCode(code, language) {
     const normalizedLanguage = language.toLowerCase().replace(/^language-/, "").split(/\s+/)[0];
@@ -856,6 +964,10 @@
     if (/^\d/.test(token)) return "code-token-number";
     if (["true", "false", "null", "undefined", "NaN", "Infinity"].includes(token)) return "code-token-literal";
     if (keywords.has(token)) return "code-token-keyword";
+    if (TAG_LANGUAGES.has(language) && /^[A-Za-z][\w-]*$/.test(token)) {
+      if (/<\/?$/.test(code.slice(0, index))) return "code-token-tag";
+      if (/^\s*=/.test(code.slice(index + token.length))) return "code-token-property";
+    }
     if (language === "json" && /^["']/.test(token) && /:\s*$/.test(code.slice(index + token.length))) return "code-token-property";
     if (/^[A-Za-z_$][\w$-]*$/.test(token) && /^\s*\(/.test(code.slice(index + token.length))) return "code-token-function";
     return "";
