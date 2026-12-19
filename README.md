@@ -2,7 +2,7 @@
 
 > 把个人全栈知识库整理成可检索、可追踪、随时能复习的 Web 应用。
 
-[在线访问](https://my-review-stash.vercel.app/) · [GitHub 仓库](https://github.com/L123121/MyReviewStash)
+[在线访问](https://my-review-stash.vercel.app/) · [GitHub 仓库](https://github.com/L123121/FullStackReviewArchive)
 
 ## 关于项目
 
@@ -37,6 +37,6 @@
 
 ## 开源说明
 
-知识库内容会持续整理与更新，欢迎通过 [Issue](https://github.com/L123121/MyReviewStash/issues) 提出勘误、补充建议或体验反馈，也欢迎提交 Pull Request 一起完善。
+知识库内容会持续整理与更新，欢迎通过 [Issue](https://github.com/L123121/FullStackReviewArchive/issues) 提出勘误、补充建议或体验反馈，也欢迎提交 Pull Request 一起完善。
 
 本项目基于 [MIT License](./LICENSE) 开源。题库内容仅用于学习与复习交流；如有错误或不严谨之处，欢迎指出。
