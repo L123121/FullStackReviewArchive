@@ -30,7 +30,7 @@ function Write-Response {
 
 try {
   $listener.Start()
-  Write-Host "前端复习档案馆：http://localhost:$Port" -ForegroundColor Cyan
+  Write-Host "全栈复习档案馆：http://localhost:$Port" -ForegroundColor Cyan
   Write-Host "按 Ctrl+C 停止服务。" -ForegroundColor DarkGray
 
   while ($listener.IsListening) {
