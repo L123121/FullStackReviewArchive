@@ -11,6 +11,7 @@
   python scripts/build-content.py --src "D:/Obsidian/我的知识库" --out .
 """
 import argparse
+import hashlib
 import json
 import os
 import re
@@ -28,6 +29,19 @@ FUNDAMENTAL_MODULES = ["Vue.js", "React", "JavaScript", "CSS", "浏览器 & 网�
 
 def clean_title(value):
     return re.sub(r"\s*[⭐🔥]+", " ", value).replace("\u3000", " ")
+
+
+def stable_id(key, title, seen):
+    """按题库 + 标题生成稳定 ID，避免增删题目导致后续题目进度错位。"""
+    normalized = re.sub(r"\s+", " ", title).strip()
+    digest = hashlib.sha1(f"{key}:{normalized}".encode("utf-8")).hexdigest()[:10]
+    candidate = f"{key}-{digest}"
+    suffix = 2
+    while candidate in seen:
+        candidate = f"{key}-{digest}-{suffix}"
+        suffix += 1
+    seen.add(candidate)
+    return candidate
 
 
 def parse_source(key, content, heading_level, fallback_category):
@@ -50,7 +64,7 @@ def parse_source(key, content, heading_level, fallback_category):
             if level == heading_level and is_question_heading(key, title):
                 if current:
                     questions.append(current)
-                current = {"id": f"{key}-{len(questions) + 1}", "source": key, "category": category, "title": title, "body_lines": []}
+                current = {"source": key, "category": category, "title": title, "body_lines": []}
                 continue
         if current:
             current["body_lines"].append(line)
@@ -58,7 +72,9 @@ def parse_source(key, content, heading_level, fallback_category):
     if current:
         questions.append(current)
 
+    seen_ids = set()
     for index, q in enumerate(questions):
+        q["id"] = stable_id(key, q["title"], seen_ids)
         q["index"] = index + 1
         body = "\n".join(q.pop("body_lines"))
         q["body"] = re.sub(r"\n---\s*$", "", body).strip()

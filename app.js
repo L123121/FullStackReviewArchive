@@ -2,7 +2,7 @@
   const index = window.__REVIEW_INDEX__ || {};
   const libraryPromises = Object.create(null);
   const loadedKeys = new Set();
-  const labels = { fundamentals: "前端八股", react: "React 生态", backend: "后端八股", handwritten: "手写题", algorithm: "算法题", output: "输出题" };
+  const labels = { fundamentals: "前端八股", backend: "后端八股", handwritten: "手写题", algorithm: "算法题", output: "输出题" };
   const moduleViews = new Set(["fundamentals", "backend"]);
   const storageKey = "fe-review-archive-v1";
   const state = loadState();
@@ -64,10 +64,12 @@
   const themeColor = document.querySelector("#themeColor");
   const randomButton = document.querySelector("#randomButton");
   const themeButton = document.querySelector("#themeButton");
+  const exportButton = document.querySelector("#exportButton");
+  const importButton = document.querySelector("#importButton");
+  const importInput = document.querySelector("#importInput");
   const toast = document.querySelector("#toast");
 
   reconcileState();
-  initializeVisit();
   applyThemeState();
   applySidebarState();
   bindGlobalEvents();
@@ -85,9 +87,11 @@
   updateStreak();
 
   function loadState() {
-    const defaults = { theme: "light", favorites: [], levels: {}, recent: [], quizMode: false, visits: [], sidebarCollapsed: false, lastView: "dashboard", lastQuestionId: "" };
-    try { return { ...defaults, ...JSON.parse(localStorage.getItem(storageKey) || "{}"), quizMode: false }; }
-    catch { return defaults; }
+    const defaults = { theme: "light", favorites: [], levels: {}, recent: [], quizMode: false, visits: [], sidebarCollapsed: false, lastView: "dashboard", lastQuestionId: "", idVersion: 2 };
+    try {
+      const saved = JSON.parse(localStorage.getItem(storageKey) || "{}");
+      return { ...defaults, ...saved, idVersion: saved.idVersion || 1, quizMode: false };
+    } catch { return defaults; }
   }
 
   function saveState() {
@@ -95,7 +99,24 @@
     catch {}
   }
 
+  function legacyIdMap() {
+    return new Map(allQuestions.map(question => [`${question.source}-${question.index}`, question.id]));
+  }
+
+  function remapLegacyIds(id, map = legacyIdMap()) { return map.get(id) || id; }
+
+  function migrateLegacyIds() {
+    if (state.idVersion >= 2) return;
+    const map = legacyIdMap();
+    state.favorites = (Array.isArray(state.favorites) ? state.favorites : []).map(id => remapLegacyIds(id, map));
+    state.recent = (Array.isArray(state.recent) ? state.recent : []).map(id => remapLegacyIds(id, map));
+    state.levels = Object.fromEntries(Object.entries(state.levels || {}).map(([id, level]) => [remapLegacyIds(id, map), level]));
+    state.lastQuestionId = remapLegacyIds(state.lastQuestionId || "", map);
+    state.idVersion = 2;
+  }
+
   function reconcileState() {
+    migrateLegacyIds();
     const validIds = new Set(allQuestions.map(question => question.id));
     state.favorites = [...new Set(Array.isArray(state.favorites) ? state.favorites.filter(id => validIds.has(id)) : [])];
     state.recent = [...new Set(Array.isArray(state.recent) ? state.recent.filter(id => validIds.has(id)) : [])].slice(0, 20);
@@ -108,10 +129,12 @@
     saveState();
   }
 
-  function initializeVisit() {
+  function recordVisit() {
     const today = localDateKey(new Date());
-    state.visits = [...new Set([...(state.visits || []), today])].slice(-120);
+    if (state.visits.includes(today)) return;
+    state.visits = [...state.visits, today].slice(-120);
     saveState();
+    updateStreak();
   }
 
   function normalize(value) { return value.toLowerCase().replace(/\s+/g, ""); }
@@ -123,6 +146,9 @@
     themeButton.addEventListener("click", toggleTheme);
     mobileMenu.addEventListener("click", toggleMobileSidebar);
     sidebarCollapse.addEventListener("click", toggleSidebar);
+    exportButton.addEventListener("click", exportProgress);
+    importButton.addEventListener("click", () => importInput.click());
+    importInput.addEventListener("change", importProgress);
     searchInput.addEventListener("input", event => {
       const wasSearching = Boolean(searchQuery);
       searchQuery = event.target.value.trim();
@@ -162,7 +188,7 @@
       const action = target.closest("[data-action]");
       if (!action) return;
       if (action.dataset.action === "favorite") toggleFavorite();
-      else if (action.dataset.action === "quiz") { state.quizMode = !state.quizMode; saveState(); renderReader(); showToast(state.quizMode ? "背题模式：按空格切换答案" : "已退出背题模式"); }
+      else if (action.dataset.action === "quiz") { state.quizMode = !state.quizMode; saveState(); renderReader(); focusReaderTitle(); showToast(state.quizMode ? "背题模式：按空格切换答案" : "已退出背题模式"); }
       else if (action.dataset.action === "copy") copyCurrentAnswer();
     });
     // 悬停预取：鼠标移入导航或题库卡片时提前加载正文分包
@@ -329,6 +355,7 @@
     const favoriteCount = state.favorites.length;
     const completion = allQuestions.length ? Math.round(mastered / allQuestions.length * 100) : 0;
     const recent = state.recent.map(id => findQuestion(id)).filter(Boolean).slice(0, 6);
+    updateDocumentTitle("");
 
     dashboardView.innerHTML = `
       <div class="hero">
@@ -376,6 +403,8 @@
       state.lastQuestionId = activeQuestion.id;
       saveState();
     }
+    const pageTitle = isSearching ? `搜索：${searchQuery}` : library.title;
+    updateDocumentTitle(activeQuestion ? `${activeQuestion.title} · ${pageTitle}` : pageTitle);
 
     libraryView.innerHTML = `
       <div class="library-header">
@@ -388,7 +417,7 @@
             ${moduleViews.has(currentView) && !isSearching ? moduleFilterMarkup(library.questions) : ""}
             <div class="filter-row">${filterButton("all", "全部")}${filterButton("learning", "复习中")}${filterButton("unmastered", "未掌握")}${filterButton("favorite", "已收藏")}</div>
           ` : ""}
-          <div class="question-list">${questions.length ? questions.map(questionButton).join("") : `<div class="empty-state"><strong>没有匹配题目</strong><p>点击左侧导航可重置筛选。</p></div>`}</div>
+          <div class="question-list">${questions.length ? questions.map(question => questionButton(question, isSearching || isFavorites)).join("") : `<div class="empty-state"><strong>没有匹配题目</strong><p>点击左侧导航可重置筛选。</p></div>`}</div>
         </aside>
         <div class="reader-slot">${activeQuestion ? readerMarkup(activeQuestion) : `<div class="empty-state"><strong>暂无内容</strong><p>这里还没有符合条件的题目。</p></div>`}</div>
       </div>
@@ -418,10 +447,15 @@
     const modules = [...new Set(questions.map(question => question.category))];
     return `<div class="module-filter"><span>知识模块</span><div class="module-row"><button type="button" class="module-chip ${moduleFilter === "all" ? "active" : ""}" data-module="all" aria-pressed="${moduleFilter === "all"}">全部</button>${modules.map(module => `<button type="button" class="module-chip ${moduleFilter === module ? "active" : ""}" data-module="${escapeHtml(module)}" aria-pressed="${moduleFilter === module}">${escapeHtml(module)}</button>`).join("")}</div></div>`;
   }
-  function questionButton(question) {
+  function questionButton(question, showSource = false) {
     const favorite = state.favorites.includes(question.id) ? "★" : "";
     const active = question.id === currentQuestionId;
-    return `<button type="button" class="question-button ${active ? "active" : ""}" data-question="${question.id}" aria-current="${active}"><strong>${escapeHtml(question.title)}</strong><span><i>${escapeHtml(question.category)}</i><i>${favorite} ${levelLabel(getLevel(question.id))}</i></span></button>`;
+    const meta = showSource ? `${labels[question.source] || question.source} · ${question.category}` : question.category;
+    return `<button type="button" class="question-button ${active ? "active" : ""}" data-question="${question.id}" aria-current="${active}"><strong>${escapeHtml(question.title)}</strong><span><i>${escapeHtml(meta)}</i><i>${favorite} ${levelLabel(getLevel(question.id))}</i></span></button>`;
+  }
+
+  function updateDocumentTitle(title) {
+    document.title = title ? `${title} · 全栈复习档案馆` : "全栈复习档案馆";
   }
 
   function readerMarkup(question) {
@@ -487,6 +521,7 @@
     state.quizMode = false;
     saveState();
     rememberRecent(id);
+    recordVisit();
     rerenderKeepScroll();
     syncHash();
     if (singleColumn) document.querySelector(".reader")?.scrollIntoView({ behavior: preferredScrollBehavior(), block: "start" });
@@ -500,6 +535,7 @@
     state.quizMode = enableQuizMode;
     saveState();
     rememberRecent(id);
+    recordVisit();
     if (moduleViews.has(question.source)) moduleFilter = question.category;
     switchView(question.source);
   }
@@ -509,8 +545,8 @@
   function levelLabel(level) { return ["未掌握", "复习中", "已掌握"][level] || "未掌握"; }
   function levelDescription(level) { return ["建议先阅读答案，再尝试脱稿复述。", "建议开启背题模式，检查遗漏的关键点。", "你已经可以不看答案完整讲清楚这道题。"][level]; }
   function masteryButton(value, icon, label, description, activeLevel) { return `<button type="button" class="mastery-option mastery-${value} ${value === activeLevel ? "active" : ""}" data-level="${value}" aria-pressed="${value === activeLevel}"><b>${icon}</b><span><strong>${label}</strong><small>${description}</small></span></button>`; }
-  function setLevel(level) { state.levels[currentQuestionId] = level; saveState(); rerenderKeepScroll(); showToast(`已标记为：${levelLabel(level)}`); }
-  function toggleFavorite() { state.favorites = state.favorites.includes(currentQuestionId) ? state.favorites.filter(id => id !== currentQuestionId) : [currentQuestionId, ...state.favorites]; saveState(); rerenderKeepScroll(); showToast(state.favorites.includes(currentQuestionId) ? "已加入收藏" : "已取消收藏"); }
+  function setLevel(level) { state.levels[currentQuestionId] = level; saveState(); recordVisit(); rerenderKeepScroll(); showToast(`已标记为：${levelLabel(level)}`); }
+  function toggleFavorite() { state.favorites = state.favorites.includes(currentQuestionId) ? state.favorites.filter(id => id !== currentQuestionId) : [currentQuestionId, ...state.favorites]; saveState(); recordVisit(); rerenderKeepScroll(); showToast(state.favorites.includes(currentQuestionId) ? "已加入收藏" : "已取消收藏"); }
 
   function openRandomQuestion() {
     const pool = allQuestions.filter(question => getLevel(question.id) < 2);
@@ -542,6 +578,57 @@
     return window.matchMedia?.("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth";
   }
 
+  function exportProgress() {
+    const payload = {
+      app: "review-archive",
+      version: 2,
+      exportedAt: new Date().toISOString(),
+      favorites: state.favorites,
+      levels: state.levels,
+      recent: state.recent,
+      visits: state.visits,
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `review-progress-${localDateKey(new Date())}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast("学习进度已导出");
+  }
+
+  async function importProgress(event) {
+    const file = event.target.files?.[0];
+    event.target.value = "";
+    if (!file) return;
+    try {
+      const parsed = JSON.parse(await file.text());
+      const source = parsed?.state && typeof parsed.state === "object" ? parsed.state : parsed;
+      if (!source || typeof source !== "object" || Array.isArray(source)) throw new Error("invalid");
+      const hasData = Array.isArray(source.favorites) || Array.isArray(source.recent) || Array.isArray(source.visits) || (source.levels && typeof source.levels === "object");
+      if (!hasData) throw new Error("invalid");
+      const map = legacyIdMap();
+      const remapList = value => [...new Set((Array.isArray(value) ? value : []).filter(id => typeof id === "string").map(id => remapLegacyIds(id, map)))];
+      const importedFavorites = remapList(source.favorites);
+      const importedRecent = remapList(source.recent);
+      const importedLevels = Object.fromEntries(Object.entries(source.levels && typeof source.levels === "object" ? source.levels : {}).map(([id, level]) => [remapLegacyIds(id, map), Number(level)]));
+      state.favorites = [...new Set([...state.favorites, ...importedFavorites])];
+      state.recent = [...new Set([...state.recent, ...importedRecent])].slice(0, 20);
+      state.levels = { ...state.levels, ...importedLevels };
+      state.visits = [...new Set([...state.visits, ...(Array.isArray(source.visits) ? source.visits : [])])].sort().slice(-120);
+      reconcileState();
+      updateStreak();
+      if (currentView === "dashboard") renderDashboard();
+      else renderLibrary();
+      showToast("学习进度已导入");
+    } catch {
+      showToast("导入失败：文件格式不正确");
+    }
+  }
+
   function toggleTheme() { state.theme = state.theme === "dark" ? "light" : "dark"; applyThemeState(); saveState(); }
   function applyThemeState() {
     document.documentElement.dataset.theme = state.theme;
@@ -557,6 +644,7 @@
     const ok = await copyText(text);
     if (!ok) showToast("复制失败，请手动选择文本");
     if (ok) {
+      recordVisit();
       showToast("答案已复制");
       const button = libraryView.querySelector('[data-action="copy"]');
       if (button) {
@@ -662,9 +750,9 @@
     const closeList = () => { if (listType) { out.push(`</${listType}>`); listType = ""; } };
     const flushTable = () => {
       if (!tableRows.length) return;
-      const rows = tableRows.filter(row => !/^\|?\s*:?-+/.test(row.replace(/\|/g, "|")));
+      const rows = tableRows.filter(row => !/^\|?\s*:?-+/.test(row));
       if (rows.length) {
-        const cells = rows.map(row => row.replace(/^\||\|$/g, "").split("|").map(cell => inlineMarkdown(cell.trim())));
+        const cells = rows.map(row => splitTableRow(row).map(cell => inlineMarkdown(cell)));
         out.push(`<table><thead><tr>${cells[0].map(cell => `<th>${cell}</th>`).join("")}</tr></thead><tbody>${cells.slice(1).map(row => `<tr>${row.map(cell => `<td>${cell}</td>`).join("")}</tr>`).join("")}</tbody></table>`);
       }
       tableRows = [];
@@ -697,11 +785,30 @@
   }
 
   function inlineMarkdown(value) {
-    return escapeHtml(value)
-      .replace(/`([^`]+)`/g, "<code>$1</code>")
+    const codeSpans = [];
+    const protectedText = escapeHtml(value).replace(/`([^`]+)`/g, (_, code) => {
+      codeSpans.push(`<code>${code}</code>`);
+      return `\u0000${codeSpans.length - 1}\u0000`;
+    });
+    return protectedText
       .replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>")
       .replace(/\*([^*]+)\*/g, "<em>$1</em>")
-      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => `<a href="${safeHref(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`);
+      .replace(/\[([^\]]+)\]\(([^)]+)\)/g, (_, label, href) => `<a href="${safeHref(href)}" target="_blank" rel="noopener noreferrer">${label}</a>`)
+      .replace(/\u0000(\d+)\u0000/g, (_, index) => codeSpans[Number(index)]);
+  }
+
+  function splitTableRow(row) {
+    const trimmed = row.trim().replace(/^\|/, "").replace(/\|$/, "");
+    const cells = [];
+    let current = "";
+    let inCode = false;
+    for (const char of trimmed) {
+      if (char === "`") inCode = !inCode;
+      if (char === "|" && !inCode) { cells.push(current.trim()); current = ""; }
+      else current += char;
+    }
+    cells.push(current.trim());
+    return cells;
   }
 
   function safeHref(value) {

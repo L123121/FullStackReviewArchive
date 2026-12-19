@@ -47,14 +47,19 @@
       </nav>
       <div class="sidebar-footer">
         <div class="streak-card"><span class="status-dot"></span><div><strong id="streakDays">1</strong><small>连续复习天数</small></div></div>
-        <p>数据仅保存在当前浏览器</p>
+        <div class="data-actions">
+          <button type="button" class="data-button" id="exportButton">导出进度</button>
+          <button type="button" class="data-button" id="importButton">导入进度</button>
+          <input type="file" id="importInput" accept="application/json,.json" hidden />
+        </div>
+        <p>数据仅保存在当前浏览器，可随时导出备份</p>
       </div>
     </aside>
     <main class="main">
       <header class="topbar">
         <button type="button" class="icon-button mobile-menu" id="mobileMenu" aria-label="打开菜单" aria-expanded="false">☰</button>
         <div class="search-wrap"><span aria-hidden="true">⌕</span><input id="globalSearch" type="search" aria-label="全局搜索题目、知识点或代码" placeholder="搜索题目、知识点或代码…" autocomplete="off" /><kbd>/</kbd></div>
-        <div class="top-actions"><button type="button" class="text-button" id="randomButton" title="随机抽取一道未掌握的题目">随机抽题 ↗</button><button type="button" class="icon-button" id="themeButton" aria-label="切换为深色主题">◐</button></div>
+        <div class="top-actions"><button type="button" class="text-button" id="randomButton" title="随机抽取一道未掌握的题目" aria-label="随机抽取一道未掌握的题目"><span class="random-long">随机抽题 ↗</span><span class="random-short">随机 ↗</span></button><button type="button" class="icon-button" id="themeButton" aria-label="切换为深色主题">◐</button></div>
       </header>
       <section id="dashboardView" class="view active"></section>
       <section id="libraryView" class="view"></section>
