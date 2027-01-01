@@ -3,6 +3,8 @@ Thumbs.db
 
 .vercel
 .env*
+node_modules/
+coverage/
 
 __pycache__/
 *.pyc

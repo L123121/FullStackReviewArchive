@@ -3,17 +3,22 @@
 """构建拆分版题库数据。
 
 读取 Obsidian 知识库中的 5 个 Markdown 源文件,生成:
+  - content-sources.json        来源清单和构建版本(若源目录可用)
   - content-index.js           元数据(题目 id/title/category/index,不含 body),首屏加载
   - content-<key>.js           每题库完整数据(含 body),进入该题库时才懒加载
 
 用法:
   python scripts/build-content.py --src "D:/我的知识库" --out .
+
+`--out` 默认为仓库根目录。不带 --src 时会先检查仓库是否自带原始
+Markdown;若两者都不存在则明确报错,不再依赖个人绝对路径。
 """
 import argparse
 import hashlib
 import json
-import os
 import re
+from datetime import datetime
+from pathlib import Path
 
 SOURCES = [
     {"key": "fundamentals", "title": "前端八股", "subtitle": "Vue · React · JavaScript · CSS · 浏览器 · 工程化 · TypeScript · 性能 · AI · 监控", "file": "前端八股.md", "headingLevel": 3},
@@ -27,6 +32,9 @@ FUNDAMENTAL_MODULES = ["Vue.js", "React", "JavaScript", "CSS", "浏览器 & 网�
 
 NON_CATEGORY_HEADINGS = {"模块速查表"}
 HELPER_HEADING = "公共辅助代码"
+
+
+ROOT = Path(__file__).resolve().parents[1]
 
 
 def clean_title(value):
@@ -121,20 +129,64 @@ def is_question_heading(key, title):
     return bool(re.match(r"^\d+(?:\.\d+)?[.、\s]", title))
 
 
+def resolve_source(explicit):
+    candidates = [Path(explicit).expanduser()] if explicit else []
+    if not explicit:
+        candidates.extend([ROOT / "content-src", ROOT.parent / "我的知识库"])
+    for candidate in candidates:
+        if all((candidate / meta["file"]).is_file() for meta in SOURCES):
+            return candidate.resolve()
+    locations = ", ".join(str(path) for path in candidates)
+    raise SystemExit(f"Missing source Markdown files. Checked: {locations}. Use --src to specify the knowledge-base directory.")
+
+
+def write_source_manifest(source_root, out_dir, stats):
+    manifest_path = ROOT / "content-sources.json"
+    if manifest_path.is_file():
+        manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    else:
+        manifest = {"schemaVersion": 1, "updatedAt": "", "sources": []}
+
+    by_key = {item["key"]: item for item in manifest.get("sources", [])}
+    for meta in SOURCES:
+        path = source_root / meta["file"]
+        content = path.read_bytes()
+        item = by_key.get(meta["key"], {})
+        item.update({
+            "key": meta["key"],
+            "title": meta["title"],
+            "file": meta["file"],
+            "questions": stats[meta["key"]],
+            "sha256": hashlib.sha256(content).hexdigest(),
+            "sourceRoot": source_root.as_posix(),
+        })
+        by_key[meta["key"]] = item
+    manifest["schemaVersion"] = 1
+    manifest["updatedAt"] = datetime.now().astimezone().isoformat(timespec="seconds")
+    manifest["note"] = "来源文件保存在个人 Obsidian 知识库；SHA-256 用于识别构建时使用的版本。sourceRoot 仅作追溯，不是运行依赖。"
+    manifest["sources"] = [by_key[meta["key"]] for meta in SOURCES]
+    target = Path(out_dir) / "content-sources.json"
+    target.write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    return target
+
+
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("--src", default=r"D:/我的知识库")
-    parser.add_argument("--out", default=".")
+    parser.add_argument("--src", help="包含 5 个原始 Markdown 文件的目录")
+    parser.add_argument("--out", default=str(ROOT))
     args = parser.parse_args()
+    source_root = resolve_source(args.src)
+    out_dir = Path(args.out).resolve()
+    out_dir.mkdir(parents=True, exist_ok=True)
 
     index_payload = {}
+    stats = {}
     for meta in SOURCES:
-        path = os.path.join(args.src, meta["file"])
-        if not os.path.exists(path):
-            raise SystemExit(f"Missing source file: {path}")
-        with open(path, encoding="utf-8") as f:
+        path = source_root / meta["file"]
+        with path.open(encoding="utf-8") as f:
             content = f.read()
         questions, helpers = parse_source(meta["key"], content, meta["headingLevel"], meta["title"])
+        stats[meta["key"]] = len(questions)
         index_payload[meta["key"]] = {
             "title": meta["title"],
             "subtitle": meta["subtitle"],
@@ -151,16 +203,18 @@ def main():
         }
         if helpers:
             body_payload["helpers"] = helpers
-        out = os.path.join(args.out, f"content-{meta['key']}.js")
-        with open(out, "w", encoding="utf-8") as f:
+        out = out_dir / f"content-{meta['key']}.js"
+        with out.open("w", encoding="utf-8") as f:
             f.write(f"window.__REVIEW_BODIES__ = window.__REVIEW_BODIES__ || {{}};\n")
             f.write(f"window.__REVIEW_BODIES__[{json.dumps(meta['key'])}] = {json.dumps(body_payload, ensure_ascii=False)};\n")
-        print(f"  {out}: {len(questions)} 题, {os.path.getsize(out)} bytes")
+        print(f"  {out}: {len(questions)} 题, {out.stat().st_size} bytes")
 
-    out = os.path.join(args.out, "content-index.js")
-    with open(out, "w", encoding="utf-8") as f:
+    out = out_dir / "content-index.js"
+    with out.open("w", encoding="utf-8") as f:
         f.write(f"window.__REVIEW_INDEX__ = {json.dumps(index_payload, ensure_ascii=False)};\n")
-    print(f"  {out}: {os.path.getsize(out)} bytes")
+    manifest = write_source_manifest(source_root, out_dir, stats)
+    print(f"  {out}: {out.stat().st_size} bytes")
+    print(f"  {manifest}: {manifest.stat().st_size} bytes")
     print("done")
 
 

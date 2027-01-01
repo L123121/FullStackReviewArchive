@@ -1,0 +1,54 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2027-01-01",
+  "sourceRoot": "D:/我的知识库",
+  "note": "来源文件保存在个人 Obsidian 知识库；SHA-256 用于识别构建时使用的版本。sourceRoot 仅作追溯，不是运行依赖。",
+  "sources": [
+    {
+      "key": "fundamentals",
+      "title": "前端八股",
+      "file": "前端八股.md",
+      "questions": 195,
+      "firstCommit": "6e0e40de57a64423166d8becf9b80b3da2f5cc49",
+      "firstImportedAt": "2026-07-27T15:35:02+08:00",
+      "sha256": "050ac8280856855ce980f7236436f739146212705511afbe8dc175aeb8942dfe"
+    },
+    {
+      "key": "backend",
+      "title": "后端八股",
+      "file": "后端八股.md",
+      "questions": 45,
+      "firstCommit": "664541595296c31eaed910a2de32ebeb43e75c35",
+      "firstImportedAt": "2026-12-19T21:09:55+08:00",
+      "sha256": "341e51c4eea86bf706a6606e1a6a8d1b5ffcbebebbb3fc5a5be7d33a0200e518"
+    },
+    {
+      "key": "handwritten",
+      "title": "高频手写题",
+      "file": "高频手写题汇总.md",
+      "questions": 30,
+      "firstCommit": "6e0e40de57a64423166d8becf9b80b3da2f5cc49",
+      "firstImportedAt": "2026-07-27T15:35:02+08:00",
+      "sha256": "fb4047a5fdfc506a27dd8504c56829a1023d4e367339dfd338cdba76d3d668bf"
+    },
+    {
+      "key": "algorithm",
+      "title": "CodeTop 算法题",
+      "file": "高频算法题解析.md",
+      "questions": 60,
+      "firstCommit": "6e0e40de57a64423166d8becf9b80b3da2f5cc49",
+      "firstImportedAt": "2026-07-27T15:35:02+08:00",
+      "selectionReference": "https://codetop.cc/",
+      "sha256": "548435682801014b1785dc5882ba22627d4ae85287ac25b11deda8cce2ad3c19"
+    },
+    {
+      "key": "output",
+      "title": "代码输出题",
+      "file": "高频代码输出题.md",
+      "questions": 12,
+      "firstCommit": "8bdff346f5c19a7aca5c2f7ccbb634f41dfdb9c0",
+      "firstImportedAt": "2026-08-15T18:37:27+08:00",
+      "sha256": "bad168ad52ba5f99bdfad0e1f95c1266436ffbcd949f93a2bf4ab5e2be675231"
+    }
+  ]
+}

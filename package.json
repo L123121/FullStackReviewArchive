@@ -1,0 +1,15 @@
+{
+  "name": "fullstack-review-archive",
+  "version": "1.0.0",
+  "private": true,
+  "description": "个人全栈面试复习网站（纯静态，无运行时依赖）",
+  "scripts": {
+    "test": "node --test test/*.test.js",
+    "test:watch": "node --test --watch test/*.test.js",
+    "check": "npm test && npm run test:python",
+    "test:python": "python -I scripts/run_tests.py"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

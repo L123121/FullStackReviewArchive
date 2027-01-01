@@ -1,0 +1,39 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+jobs:
+  check:
+    name: Content + build validation
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 安装依赖（当前测试无第三方依赖）
+        run: npm install --ignore-scripts --no-audit --no-fund
+
+      - name: 题库结构、ID、迁移与来源校验
+        run: npm test
+
+      - name: 内容构建脚本单元测试
+        run: python -I scripts/run_tests.py
+
+      - name: 检查运行脚本语法
+        run: |
+          node --check app.js
+          node --check content-index.js
+          node --check content-legacy.js
+          for file in content-*.js; do node --check "$file"; done
