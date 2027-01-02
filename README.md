@@ -4,6 +4,8 @@
 
 [在线访问](https://my-review-stash.vercel.app/) · [GitHub 仓库](https://github.com/L123121/FullStackReviewArchive)
 
+![首页截图](./screenshots/home.png)
+
 ## 关于项目
 
 这是一个开源的个人全栈复习网站。我将日常积累的前后端知识库内容重新梳理为结构化题库，并通过更适合复习的交互方式呈现，方便在面试准备、查漏补缺和碎片时间学习时快速调用。
